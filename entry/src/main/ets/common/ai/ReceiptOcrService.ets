@@ -1,4 +1,5 @@
 import { fileIo } from '@kit.CoreFileKit';
+import { image } from '@kit.ImageKit';
 import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { util } from '@kit.ArkTS';
 import { BitstripeApiService, ReceiptRecognitionItem, ReceiptRequestPayload } from '../server/BitstripeApiService';
@@ -18,7 +19,15 @@ interface ReceiptOcrRecognition {
   items?: ReceiptRecognitionItem[];
 }
 
+interface EncodedReceiptImage {
+  imageBase64: string;
+  mimeType: string;
+}
+
 export class ReceiptOcrService {
+  private static readonly MAX_UPLOAD_DIMENSION: number = 1600;
+  private static readonly JPEG_QUALITY: number = 85;
+
   static async recognizeFromPicker(token: string): Promise<ReceiptOcrResult | null> {
     const uri = await ReceiptOcrService.pickImage();
     if (!uri) {
@@ -48,11 +57,11 @@ export class ReceiptOcrService {
   }
 
   private static async recognizeImage(token: string, uri: string): Promise<ReceiptOcrRecognition> {
-    const imageBase64 = await ReceiptOcrService.readImageBase64(uri);
+    const encoded = await ReceiptOcrService.readCompressedImageBase64(uri);
     const payload: ReceiptRequestPayload = {
-      imageBase64,
-      mimeType: ReceiptOcrService.resolveMimeType(uri),
-      fileName: ReceiptOcrService.resolveFileName(uri)
+      imageBase64: encoded.imageBase64,
+      mimeType: encoded.mimeType,
+      fileName: ReceiptOcrService.resolveFileName(uri, encoded.mimeType)
     };
     const response = await BitstripeApiService.recognizeReceipt(token, payload);
     if (!response.text && (!response.items || response.items.length === 0)) {
@@ -67,16 +76,64 @@ export class ReceiptOcrService {
     return result;
   }
 
-  private static async readImageBase64(uri: string): Promise<string> {
+  private static async readCompressedImageBase64(uri: string): Promise<EncodedReceiptImage> {
     let sourceFile: fileIo.File | null = null;
+    let imageSource: image.ImageSource | null = null;
+    let pixelMap: image.PixelMap | null = null;
+    let imagePacker: image.ImagePacker | null = null;
     try {
       sourceFile = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       const stat = fileIo.statSync(sourceFile.fd);
-      const buffer = new ArrayBuffer(stat.size);
-      fileIo.readSync(sourceFile.fd, buffer);
-      const bytes = new Uint8Array(buffer);
-      return new util.Base64Helper().encodeToStringSync(bytes);
+      const rawBuffer = new ArrayBuffer(stat.size);
+      fileIo.readSync(sourceFile.fd, rawBuffer);
+      try {
+        imageSource = image.createImageSource(rawBuffer);
+        const imageInfo = await imageSource.getImageInfo();
+        const srcWidth = imageInfo.size.width;
+        const srcHeight = imageInfo.size.height;
+        let decodingOptions: image.DecodingOptions = { editable: false };
+        if (srcWidth > ReceiptOcrService.MAX_UPLOAD_DIMENSION || srcHeight > ReceiptOcrService.MAX_UPLOAD_DIMENSION) {
+          const scale = ReceiptOcrService.MAX_UPLOAD_DIMENSION / Math.max(srcWidth, srcHeight);
+          decodingOptions = {
+            editable: false,
+            desiredSize: {
+              width: Math.max(1, Math.round(srcWidth * scale)),
+              height: Math.max(1, Math.round(srcHeight * scale))
+            }
+          };
+        }
+        pixelMap = await imageSource.createPixelMap(decodingOptions);
+        imagePacker = image.createImagePacker();
+        const packOpts: image.PackingOption = {
+          format: 'image/jpeg',
+          quality: ReceiptOcrService.JPEG_QUALITY
+        };
+        const packedBuffer = await imagePacker.packToData(pixelMap, packOpts);
+        const compressedBytes = new Uint8Array(packedBuffer);
+        if (compressedBytes.byteLength > 0 && compressedBytes.byteLength < rawBuffer.byteLength) {
+          return {
+            imageBase64: new util.Base64Helper().encodeToStringSync(compressedBytes),
+            mimeType: 'image/jpeg'
+          };
+        }
+      } catch (compressError) {
+        console.warn(`[ReceiptOcrService] client compression skipped, using raw image: ${compressError}`);
+      }
+      const rawBytes = new Uint8Array(rawBuffer);
+      return {
+        imageBase64: new util.Base64Helper().encodeToStringSync(rawBytes),
+        mimeType: ReceiptOcrService.resolveMimeType(uri)
+      };
     } finally {
+      if (imagePacker) {
+        await imagePacker.release().catch(() => {});
+      }
+      if (pixelMap) {
+        await pixelMap.release().catch(() => {});
+      }
+      if (imageSource) {
+        await imageSource.release().catch(() => {});
+      }
       if (sourceFile) {
         await fileIo.close(sourceFile).catch(() => {});
       }
@@ -94,8 +151,12 @@ export class ReceiptOcrService {
     return 'image/jpeg';
   }
 
-  private static resolveFileName(uri: string): string {
+  private static resolveFileName(uri: string, mimeType: string): string {
     const segments = uri.split('/');
-    return segments[segments.length - 1] || 'receipt.jpg';
+    const rawName = segments[segments.length - 1] || 'receipt.jpg';
+    if (mimeType === 'image/jpeg' && !rawName.toLowerCase().endsWith('.jpg') && !rawName.toLowerCase().endsWith('.jpeg')) {
+      return `${rawName}.jpg`;
+    }
+    return rawName;
   }
 }
