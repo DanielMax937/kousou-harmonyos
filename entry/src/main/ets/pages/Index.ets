@@ -26,6 +26,9 @@ struct Index {
   @State parsedAmount: string = '';
   @State ocrLoading: boolean = false;
   @State receiptItems: ReceiptRecognitionItem[] = [];
+  private static readonly SYNC_COOLDOWN_MS: number = 10000;
+  private syncInFlight: boolean = false;
+  private lastSyncAttemptAt: number = 0;
   @State syncRevision: number = 0;
   @State serverHost: string = CommonConstants.BITSTRIPE_KOUSOU_DEFAULT_HOST;
 
@@ -192,10 +195,11 @@ struct Index {
     BitstripeApiService.setServerHost(this.serverHost);
     const savedAuth = await RdbUtils.loadKousouAuth(context);
     if (savedAuth) {
+      const authChanged = this.userId !== savedAuth.userId || this.appToken !== savedAuth.token;
       this.userId = savedAuth.userId;
       this.appToken = savedAuth.token;
       this.accountLabel = savedAuth.accountLabel;
-      this.syncWithServer();
+      this.syncWithServer(authChanged);
       return;
     }
     this.userId = 'local';
@@ -213,12 +217,23 @@ struct Index {
     router.pushUrl({ url: CommonConstants.LOGIN_PAGE_URL });
   }
 
-  syncWithServer() {
+  syncWithServer(force: boolean = false) {
     if (!this.appToken || this.userId === 'local') {
       return;
     }
+    const now = Date.now();
+    if (this.syncInFlight) {
+      return;
+    }
+    if (!force && this.lastSyncAttemptAt > 0 && now - this.lastSyncAttemptAt < Index.SYNC_COOLDOWN_MS) {
+      return;
+    }
+    this.syncInFlight = true;
+    this.lastSyncAttemptAt = now;
+    let syncedDeltaCount = 0;
     const context = getContext(this) as common.UIAbilityContext;
     RdbUtils.queryPendingRecords(this.userId).then((records) => {
+      syncedDeltaCount += records.length;
       const tasks = records.map((record) => {
         return BitstripeApiService.createRecord(this.appToken, record).then(() => {
           return RdbUtils.markRecordSynced(record.RECORD_ID ?? '');
@@ -230,6 +245,7 @@ struct Index {
     }).then((lastSyncAt: string) => {
       return BitstripeApiService.syncRecords(this.appToken, lastSyncAt);
     }).then((records: ServerAccountRecord[]) => {
+      syncedDeltaCount += records.length;
       const tasks = records.map((record) => {
         return RdbUtils.upsertServerRecord({
           RECORD_ID: record.recordId,
@@ -260,9 +276,13 @@ struct Index {
         return Promise.resolve();
       });
     }).then(() => {
-      this.syncRevision += 1;
+      if (syncedDeltaCount > 0 || force) {
+        this.syncRevision += 1;
+      }
     }).catch((error: BusinessError) => {
       console.error(`[ServerSync] sync failed, code=${error.code}, message=${error.message}`);
+    }).finally(() => {
+      this.syncInFlight = false;
     });
   }
 
@@ -339,7 +359,7 @@ struct Index {
       this.smartText = '';
       this.parsedAmount = '';
       this.selectedTag = null;
-      this.syncWithServer();
+      this.syncWithServer(true);
       promptAction.showToast({message: '票据项目已入账', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#a6f499'})
     }).catch((error: BusinessError) => {
       promptAction.showToast({message: `批量入账失败 ${error.message ?? ''}`, shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})

@@ -15,6 +15,11 @@ interface DailyStat {
   cost: number;
 }
 
+interface CachedStatisticsEntry {
+  fetchedAt: number;
+  result: ServerStatisticsResult;
+}
+
 @Component
 export struct Statistics {
   @Link userId: string;
@@ -32,17 +37,44 @@ export struct Statistics {
   @State dailyStats: DailyStat[] = [];
   @State showMonthPicker: boolean = false;
   @State pickerYear: number = 2026;
+  private static readonly STATS_CACHE_TTL_MS: number = 8000;
+  private static readonly MONTH_SWITCH_DEBOUNCE_MS: number = 250;
+  private statsCache: Map<string, CachedStatisticsEntry> = new Map<string, CachedStatisticsEntry>();
+  private loadingMonth: string = '';
+  private monthDebounceTimer: number = -1;
+
   @State aiTips: string[] = [];
   @State aiLoading: boolean = false;
 
   aboutToAppear() {
     this.month = this.currentMonth();
     this.pickerYear = Number(this.month.slice(0, 4));
-    this.loadData();
+    this.loadData(false);
+  }
+
+  aboutToDisappear() {
+    this.clearMonthDebounceTimer();
+  }
+
+  clearMonthDebounceTimer() {
+    if (this.monthDebounceTimer !== -1) {
+      clearTimeout(this.monthDebounceTimer);
+      this.monthDebounceTimer = -1;
+    }
+  }
+
+  scheduleLoadData() {
+    this.clearMonthDebounceTimer();
+    this.monthDebounceTimer = setTimeout(() => {
+      this.monthDebounceTimer = -1;
+      this.loadData(false);
+    }, Statistics.MONTH_SWITCH_DEBOUNCE_MS);
   }
 
   handleSyncChange() {
-    this.loadData();
+    this.statsCache.clear();
+    this.clearMonthDebounceTimer();
+    this.loadData(true);
   }
 
   previousMonth() {
@@ -61,7 +93,8 @@ export struct Statistics {
     const date = new Date(Number(parts[0]), Number(parts[1]) - 1 + offset, 1);
     const month = date.getMonth() + 1;
     this.month = `${date.getFullYear()}-${month < 10 ? '0' + month : month}`;
-    this.loadData();
+    this.aiTips = [];
+    this.scheduleLoadData();
   }
 
   analyzeWithAi() {
@@ -69,42 +102,75 @@ export struct Statistics {
       this.goLogin();
       return;
     }
+    if (this.aiLoading) {
+      return;
+    }
+    const targetMonth = this.month;
     this.aiLoading = true;
-    BitstripeApiService.analyzeStatistics(this.appToken, this.month).then((result) => {
-      this.aiTips = result.tips;
+    BitstripeApiService.analyzeStatistics(this.appToken, targetMonth).then((result) => {
+      if (this.month === targetMonth) {
+        this.aiTips = result.tips;
+      }
     }).catch(() => {
-      this.aiTips = [this.tip];
+      if (this.month === targetMonth) {
+        this.aiTips = [this.tip];
+      }
     }).finally(() => {
       this.aiLoading = false;
     });
   }
 
-  loadData() {
+  applyServerStatistics(result: ServerStatisticsResult) {
+    this.income = Number(result.overview.income);
+    this.cost = Number(result.overview.cost);
+    this.recordCount = result.overview.recordCount;
+    this.tip = result.summary['tip'] ?? '暂无统计建议';
+    this.tagStats = result.byTag.map((item: ServerStatisticsTag) => {
+      const stat: LocalTagStat = {
+        tag: item.tag,
+        type: item.type,
+        amount: Number(item.amount),
+        count: item.count
+      };
+      return stat;
+    });
+    this.dailyStats = result.daily.map((item: Record<string, string>) => {
+      const stat: DailyStat = {
+        date: item['date'] ?? '',
+        income: Number(item['income'] ?? '0'),
+        cost: Number(item['cost'] ?? '0')
+      };
+      return stat;
+    });
+  }
+
+  loadData(force: boolean = false) {
+    const targetMonth = this.month;
     if (this.appToken && this.userId !== 'local') {
-      BitstripeApiService.getStatistics(this.appToken, this.month).then((result: ServerStatisticsResult) => {
-        this.income = Number(result.overview.income);
-        this.cost = Number(result.overview.cost);
-        this.recordCount = result.overview.recordCount;
-        this.tip = result.summary['tip'] ?? '暂无统计建议';
-        this.tagStats = result.byTag.map((item: ServerStatisticsTag) => {
-          const stat: LocalTagStat = {
-            tag: item.tag,
-            type: item.type,
-            amount: Number(item.amount),
-            count: item.count
-          };
-          return stat;
-        });
-        this.dailyStats = result.daily.map((item: Record<string, string>) => {
-          const stat: DailyStat = {
-            date: item['date'] ?? '',
-            income: Number(item['income'] ?? '0'),
-            cost: Number(item['cost'] ?? '0')
-          };
-          return stat;
-        });
+      if (!force) {
+        const cached = this.statsCache.get(targetMonth);
+        if (cached && Date.now() - cached.fetchedAt < Statistics.STATS_CACHE_TTL_MS) {
+          this.applyServerStatistics(cached.result);
+          return;
+        }
+        if (this.loadingMonth === targetMonth) {
+          return;
+        }
+      }
+      this.loadingMonth = targetMonth;
+      BitstripeApiService.getStatistics(this.appToken, targetMonth).then((result: ServerStatisticsResult) => {
+        this.statsCache.set(targetMonth, { fetchedAt: Date.now(), result: result });
+        if (this.month === targetMonth) {
+          this.applyServerStatistics(result);
+        }
       }).catch(() => {
-        this.loadLocalData();
+        if (this.month === targetMonth) {
+          this.loadLocalData();
+        }
+      }).finally(() => {
+        if (this.loadingMonth === targetMonth) {
+          this.loadingMonth = '';
+        }
       });
       return;
     }
@@ -211,9 +277,13 @@ export struct Statistics {
     if (month > this.currentMonth()) {
       return;
     }
-    this.month = month;
     this.showMonthPicker = false;
-    this.loadData();
+    if (this.month === month) {
+      return;
+    }
+    this.month = month;
+    this.aiTips = [];
+    this.scheduleLoadData();
   }
 
   goLogin() {
