@@ -1,5 +1,7 @@
 import RdbUtils, { MyTag } from "../../common/rdbUtils/RdbUtils";
-import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
+import { promptAction, router } from '@kit.ArkUI';
+import { AppGalleryHelper } from '../../common/utils/AppGalleryHelper';
 import CommonConstants from '../../common/constants/CommonConstants';
 import { BitstripeApiService, ServerStatisticsResult, ServerStatisticsTag } from "../../common/server/BitstripeApiService";
 interface LocalTagStat {
@@ -290,6 +292,44 @@ export struct Statistics {
     router.pushUrl({ url: CommonConstants.LOGIN_PAGE_URL });
   }
 
+  showFeedbackToast(message: string, backgroundColor: string) {
+    try {
+      promptAction.showToast({
+        message,
+        shadow: ShadowStyle.OUTER_DEFAULT_SM,
+        alignment: Alignment.Top,
+        backgroundColor
+      });
+    } catch (error) {
+      console.warn(`[Statistics] toast skipped: ${error}`);
+    }
+  }
+
+  handleRateFromAi() {
+    const context = getContext(this) as common.UIAbilityContext;
+    const opened = AppGalleryHelper.openAppGalleryDetail(context);
+    if (!opened) {
+      this.showFeedbackToast('请前往华为应用市场搜索「抠搜记账」给予好评', '#dce7e2');
+    }
+  }
+
+  handleShareFromAi() {
+    const copyWithCode = (code: string) => {
+      AppGalleryHelper.copyShareInvite(code).then((copied) => {
+        this.showFeedbackToast(copied ? '已复制分享文案，欢迎推荐给好友' : '复制失败，请稍后重试', copied ? '#a6f499' : '#ffcac8');
+      });
+    };
+    if (this.appToken && this.userId !== 'local') {
+      BitstripeApiService.getProfile(this.appToken).then((profile) => {
+        copyWithCode(profile.inviteCode ?? '');
+      }).catch(() => {
+        copyWithCode('');
+      });
+      return;
+    }
+    copyWithCode('');
+  }
+
   build() {
     Scroll() {
       Column() {
@@ -457,7 +497,7 @@ export struct Statistics {
 
         if (!this.appToken || this.userId === 'local') {
           Row() {
-            Text('登录后可使用 AI 统计建议')
+            Text('登录后可使用 AI 消费点评')
               .fontSize(14)
               .fontColor('#66736f')
               .layoutWeight(1)
@@ -473,8 +513,41 @@ export struct Statistics {
           .margin({ top: 10 })
           .backgroundColor('#f2f5f0')
           .border({ radius: 8 })
+        } else if (this.recordCount >= 1 && this.aiTips.length === 0) {
+          Column() {
+            Row() {
+              Text('AI 消费点评已就绪')
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor('#1f2f2b')
+                .layoutWeight(1)
+              Text(`${this.recordCount} 笔账单`)
+                .fontSize(12)
+                .fontColor('#2f7468')
+            }
+            .width('100%')
+            Text('结合本月收支结构，一键生成个性化消费洞察与省钱建议')
+              .fontSize(12)
+              .fontColor('#4c5c58')
+              .width('100%')
+              .margin({ top: 4, bottom: 10 })
+            Button(this.aiLoading ? 'AI 分析中...' : '立即生成 AI 消费点评')
+              .height(40)
+              .width('100%')
+              .backgroundColor('#2f7468')
+              .fontColor('#ffffff')
+              .fontWeight(FontWeight.Medium)
+              .onClick(() => {
+                this.analyzeWithAi();
+              })
+          }
+          .width('100%')
+          .padding({ top: 12, bottom: 12, left: 14, right: 14 })
+          .margin({ top: 10 })
+          .backgroundColor('#e8f5ef')
+          .border({ radius: 10, width: 1, color: '#b9dfd0' })
         } else {
-          Button(this.aiLoading ? '分析中...' : '生成 AI 统计建议')
+          Button(this.aiLoading ? '分析中...' : (this.recordCount < 1 ? '记 1 笔账单即可解锁 AI 消费点评' : '重新生成 AI 消费点评'))
             .height(40)
             .width('100%')
             .margin({ top: 10 })
@@ -495,6 +568,42 @@ export struct Statistics {
             .backgroundColor('#fff')
             .border({ radius: 8, width: 1, color: '#edf0ec' })
         }, (item: string, index: number) => `${index}_${item}`)
+
+        if (this.aiTips.length > 0 && this.recordCount >= 1) {
+          Row() {
+            Text('AI 点评有帮助？')
+              .fontSize(12)
+              .fontColor('#5c6b67')
+              .layoutWeight(1)
+            Text('去好评')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#2f7468')
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .backgroundColor('#e8f5ef')
+              .border({ radius: 6 })
+              .onClick(() => {
+                this.handleRateFromAi();
+              })
+            Text('分享给好友')
+              .fontSize(12)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#1f2f2b')
+              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+              .margin({ left: 8 })
+              .backgroundColor('#edf0ec')
+              .border({ radius: 6 })
+              .onClick(() => {
+                this.handleShareFromAi();
+              })
+          }
+          .width('100%')
+          .alignItems(VerticalAlign.Center)
+          .padding({ top: 10, bottom: 10, left: 12, right: 12 })
+          .margin({ top: 8 })
+          .backgroundColor('#f7faf8')
+          .border({ radius: 8, width: 1, color: '#e2ece7' })
+        }
 
         Row() {
           Text('趋势')

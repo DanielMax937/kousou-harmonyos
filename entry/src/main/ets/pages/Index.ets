@@ -1,3 +1,4 @@
+import { AppGalleryHelper } from '../common/utils/AppGalleryHelper';
 import { Home } from './components/Home'
 import { INIT_TAG, Money, Tag } from './components/Money';
 import { MyKeyboard } from './components/MyKeyboard';
@@ -29,6 +30,8 @@ struct Index {
   private static readonly SYNC_COOLDOWN_MS: number = 10000;
   private syncInFlight: boolean = false;
   private lastSyncAttemptAt: number = 0;
+  private hasCheckedAppUpdate: boolean = false;
+  private updateCheckTimer: number = -1;
   @State syncRevision: number = 0;
   @State serverHost: string = CommonConstants.BITSTRIPE_KOUSOU_DEFAULT_HOST;
 
@@ -183,6 +186,30 @@ struct Index {
 
   aboutToAppear() {
     this.restoreSavedAuth();
+    this.scheduleSilentUpdateCheck();
+  }
+
+  aboutToDisappear() {
+    if (this.updateCheckTimer !== -1) {
+      clearTimeout(this.updateCheckTimer);
+      this.updateCheckTimer = -1;
+    }
+  }
+
+  scheduleSilentUpdateCheck() {
+    if (this.hasCheckedAppUpdate) {
+      return;
+    }
+    this.hasCheckedAppUpdate = true;
+    this.updateCheckTimer = setTimeout(() => {
+      this.updateCheckTimer = -1;
+      try {
+        const context = getContext(this) as common.UIAbilityContext;
+        AppGalleryHelper.checkAppUpdate(context, true).catch(() => {});
+      } catch (error) {
+        console.warn(`[Index] silent update check skipped: ${error}`);
+      }
+    }, 1800);
   }
 
   onPageShow() {

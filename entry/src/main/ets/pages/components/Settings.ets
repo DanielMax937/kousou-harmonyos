@@ -4,6 +4,7 @@ import { promptAction, router } from '@kit.ArkUI';
 import CommonConstants from '../../common/constants/CommonConstants';
 import RdbUtils from '../../common/rdbUtils/RdbUtils';
 import { BitstripeApiService } from '../../common/server/BitstripeApiService';
+import { AppGalleryHelper } from '../../common/utils/AppGalleryHelper';
 @Component
 export struct Settings {
   @Link accountLabel: string;
@@ -14,6 +15,7 @@ export struct Settings {
   @State versionTapCount: number = 0;
   @State showHiddenSettings: boolean = false;
   @State draftHost: string = '';
+  @State checkingUpdate: boolean = false;
 
   aboutToAppear() {
     this.draftHost = this.serverHost || CommonConstants.BITSTRIPE_KOUSOU_DEFAULT_HOST;
@@ -65,6 +67,46 @@ export struct Settings {
 
   goCategoryManage() {
     router.pushUrl({ url: CommonConstants.CATEGORY_MANAGE_PAGE_URL });
+  }
+
+  handleCheckUpdate() {
+    if (this.checkingUpdate) {
+      return;
+    }
+    this.checkingUpdate = true;
+    const context = getContext(this) as common.UIAbilityContext;
+    AppGalleryHelper.checkAppUpdate(context, false).then((outcome) => {
+      if (outcome.message) {
+        this.showToast(outcome.message, outcome.hasUpdate ? '#a6f499' : '#dce7e2');
+      }
+    }).finally(() => {
+      this.checkingUpdate = false;
+    });
+  }
+
+  handleRateApp() {
+    const context = getContext(this) as common.UIAbilityContext;
+    const opened = AppGalleryHelper.openAppGalleryDetail(context);
+    if (!opened) {
+      this.showToast('请前往华为应用市场搜索「抠搜记账」给予好评', '#dce7e2');
+    }
+  }
+
+  handleShareApp() {
+    const copyWithCode = (code: string) => {
+      AppGalleryHelper.copyShareInvite(code).then((copied) => {
+        this.showToast(copied ? '已复制推荐文案，快分享给好友吧' : '复制失败，请稍后重试', copied ? '#a6f499' : '#ffcac8');
+      });
+    };
+    if (this.appToken && this.userId !== 'local') {
+      BitstripeApiService.getProfile(this.appToken).then((profile) => {
+        copyWithCode(profile.inviteCode ?? '');
+      }).catch(() => {
+        copyWithCode('');
+      });
+      return;
+    }
+    copyWithCode('');
   }
 
   build() {
@@ -143,6 +185,54 @@ export struct Settings {
         .border({ width: { bottom: 1 }, color: '#edf0ec' })
         .onClick(() => {
           this.goCategoryManage();
+        })
+
+        Row() {
+          Text('检查更新')
+            .fontSize(16)
+            .fontColor('#111')
+          Text(this.checkingUpdate ? '检查中...' : '检测新版本')
+            .fontSize(14)
+            .fontColor('#2f7468')
+        }
+        .justifyContent(FlexAlign.SpaceBetween)
+        .width('100%')
+        .padding({ top: 16, bottom: 16 })
+        .border({ width: { bottom: 1 }, color: '#edf0ec' })
+        .onClick(() => {
+          this.handleCheckUpdate();
+        })
+
+        Row() {
+          Text('好评鼓励')
+            .fontSize(16)
+            .fontColor('#111')
+          Text('前往应用市场')
+            .fontSize(14)
+            .fontColor('#2f7468')
+        }
+        .justifyContent(FlexAlign.SpaceBetween)
+        .width('100%')
+        .padding({ top: 16, bottom: 16 })
+        .border({ width: { bottom: 1 }, color: '#edf0ec' })
+        .onClick(() => {
+          this.handleRateApp();
+        })
+
+        Row() {
+          Text('推荐给好友')
+            .fontSize(16)
+            .fontColor('#111')
+          Text('复制分享文案')
+            .fontSize(14)
+            .fontColor('#2f7468')
+        }
+        .justifyContent(FlexAlign.SpaceBetween)
+        .width('100%')
+        .padding({ top: 16, bottom: 16 })
+        .border({ width: { bottom: 1 }, color: '#edf0ec' })
+        .onClick(() => {
+          this.handleShareApp();
         })
 
         Row() {
