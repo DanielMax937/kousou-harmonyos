@@ -97,7 +97,7 @@ export struct MyKeyboard {
         } else if(/\D$/.test(output)){
           return output.slice(0, -1) + text
         } else if(output === '0') {
-          return '-'
+          return '0'
         } else {
           return output + text
         }
@@ -215,7 +215,12 @@ export struct MyKeyboard {
             if (this.totalValue !== '' && !/^-?\d+\.?\d*$/.test(this.totalValue)) {
               const evaluated = this.updateOutput('完成', this.totalValue);
               const parsedNum = Number(evaluated);
-              this.totalValue = Number.isFinite(parsedNum) ? Number(parsedNum.toFixed(2)).toString() : '0';
+              if (!Number.isFinite(parsedNum) || parsedNum <= 0) {
+                this.totalValue = '0';
+                this.showToast('金额必须大于 0', '#ffcac8');
+                return;
+              }
+              this.totalValue = Number(parsedNum.toFixed(2)).toString();
               return;
             }
             const parsedAmountNum = Number(this.totalValue || '0');
@@ -224,7 +229,12 @@ export struct MyKeyboard {
               return;
             }
             if(!Number.isFinite(parsedAmountNum) || parsedAmountNum <= 0) {
-              this.showToast('请输入有效金额', '#ffcac8')
+              this.totalValue = '0';
+              this.showToast('请输入大于 0 的有效金额', '#ffcac8')
+              return;
+            }
+            if(parsedAmountNum > 9999999999.99) {
+              this.showToast('金额超出上限', '#ffcac8')
               return;
             }
             const finalAmount = Number(parsedAmountNum.toFixed(2)).toString();

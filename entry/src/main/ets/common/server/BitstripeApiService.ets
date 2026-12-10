@@ -291,7 +291,15 @@ export class BitstripeApiService {
     return BitstripeApiService.delete<DeleteAccountResult>('/profile', token);
   }
 
+  private static assertPositiveAmount(rawAmount: string): void {
+    const parsed = Number(rawAmount);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 9999999999.99) {
+      throw new Error('金额必须大于 0');
+    }
+  }
+
   static async createRecord(token: string, record: AccountRecordInput): Promise<ServerAccountRecord> {
+    BitstripeApiService.assertPositiveAmount(record.AMOUNT);
     const envelope = await BitstripeApiService.post<CreateRecordResult>(
       '/records',
       BitstripeApiService.toServerRecord(record),
@@ -301,6 +309,9 @@ export class BitstripeApiService {
   }
 
   static async batchCreateRecords(token: string, items: ReceiptRecognitionItem[]): Promise<BatchRecordsResult> {
+    for (let i = 0; i < items.length; i++) {
+      BitstripeApiService.assertPositiveAmount(`${items[i].amount}`);
+    }
     const payload: BatchRecordsPayload = { items };
     return BitstripeApiService.post<BatchRecordsResult>('/records/batch', payload, token);
   }

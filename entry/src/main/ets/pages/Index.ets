@@ -329,17 +329,25 @@ struct Index {
         return;
       }
       this.smartText = result.text;
-      this.receiptItems = result.items.map((item: ReceiptRecognitionItem) => {
+      const sanitizedItems: ReceiptRecognitionItem[] = [];
+      for (let i = 0; i < result.items.length; i++) {
+        const item = result.items[i];
+        const cleaned = `${item.amount ?? ''}`.replace(/[^\d.-]/g, '');
+        const numericAmount = Math.abs(Number(cleaned));
+        if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 9999999999.99) {
+          continue;
+        }
         const normalized: ReceiptRecognitionItem = {
           description: item.description ?? result.text,
-          amount: `${item.amount}`,
+          amount: Number(numericAmount.toFixed(2)).toString(),
           type: item.type === 'income' ? 'income' : 'cost',
           category: item.category || result.tag || '日用品',
           date: item.date,
           selected: true
         };
-        return normalized;
-      });
+        sanitizedItems.push(normalized);
+      }
+      this.receiptItems = sanitizedItems;
       if (result.amount) {
         this.parsedAmount = result.amount;
       }
@@ -381,7 +389,27 @@ struct Index {
     if (this.receiptItems.length === 0) {
       return;
     }
-    BitstripeApiService.batchCreateRecords(this.appToken, this.receiptItems).then(() => {
+    const validItems: ReceiptRecognitionItem[] = [];
+    for (let i = 0; i < this.receiptItems.length; i++) {
+      const item = this.receiptItems[i];
+      const num = Number(item.amount);
+      if (Number.isFinite(num) && num > 0 && num <= 9999999999.99) {
+        const cleanItem: ReceiptRecognitionItem = {
+          description: item.description,
+          amount: Number(num.toFixed(2)).toString(),
+          type: item.type === 'income' ? 'income' : 'cost',
+          category: item.category || '日用品',
+          date: item.date,
+          selected: item.selected
+        };
+        validItems.push(cleanItem);
+      }
+    }
+    if (validItems.length === 0) {
+      promptAction.showToast({message: '金额需大于 0，无可入账项目', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
+      return;
+    }
+    BitstripeApiService.batchCreateRecords(this.appToken, validItems).then(() => {
       this.receiptItems = [];
       this.smartText = '';
       this.parsedAmount = '';

@@ -40,9 +40,12 @@ export struct Statistics {
   @State showMonthPicker: boolean = false;
   @State pickerYear: number = 2026;
   private static readonly STATS_CACHE_TTL_MS: number = 8000;
+  private static readonly TAB_RELOAD_THROTTLE_MS: number = 6000;
   private static readonly MONTH_SWITCH_DEBOUNCE_MS: number = 250;
-  private statsCache: Map<string, CachedStatisticsEntry> = new Map<string, CachedStatisticsEntry>();
-  private loadingMonth: string = '';
+  private static statsCache: Map<string, CachedStatisticsEntry> = new Map<string, CachedStatisticsEntry>();
+  private static lastFetchAtMap: Map<string, number> = new Map<string, number>();
+  private static lastSyncRevisionSeen: number = -1;
+  private static inFlightKey: string = '';
   private monthDebounceTimer: number = -1;
 
   @State aiTips: string[] = [];
@@ -51,6 +54,11 @@ export struct Statistics {
   aboutToAppear() {
     this.month = this.currentMonth();
     this.pickerYear = Number(this.month.slice(0, 4));
+    if (Statistics.lastSyncRevisionSeen !== -1 && Statistics.lastSyncRevisionSeen !== this.syncRevision) {
+      Statistics.statsCache.clear();
+      Statistics.lastFetchAtMap.clear();
+    }
+    Statistics.lastSyncRevisionSeen = this.syncRevision;
     this.loadData(false);
   }
 
@@ -74,7 +82,9 @@ export struct Statistics {
   }
 
   handleSyncChange() {
-    this.statsCache.clear();
+    Statistics.lastSyncRevisionSeen = this.syncRevision;
+    Statistics.statsCache.clear();
+    Statistics.lastFetchAtMap.clear();
     this.clearMonthDebounceTimer();
     this.loadData(true);
   }
@@ -149,19 +159,29 @@ export struct Statistics {
   loadData(force: boolean = false) {
     const targetMonth = this.month;
     if (this.appToken && this.userId !== 'local') {
+      const cacheKey = `${this.userId}:${targetMonth}`;
+      const now = Date.now();
       if (!force) {
-        const cached = this.statsCache.get(targetMonth);
-        if (cached && Date.now() - cached.fetchedAt < Statistics.STATS_CACHE_TTL_MS) {
+        const cached = Statistics.statsCache.get(cacheKey);
+        if (cached && now - cached.fetchedAt < Statistics.STATS_CACHE_TTL_MS) {
           this.applyServerStatistics(cached.result);
           return;
         }
-        if (this.loadingMonth === targetMonth) {
+        if (Statistics.inFlightKey === cacheKey) {
+          return;
+        }
+        const lastFetchAt = Statistics.lastFetchAtMap.get(cacheKey) ?? 0;
+        if (lastFetchAt > 0 && now - lastFetchAt < Statistics.TAB_RELOAD_THROTTLE_MS) {
+          if (cached) {
+            this.applyServerStatistics(cached.result);
+          }
           return;
         }
       }
-      this.loadingMonth = targetMonth;
+      Statistics.inFlightKey = cacheKey;
+      Statistics.lastFetchAtMap.set(cacheKey, now);
       BitstripeApiService.getStatistics(this.appToken, targetMonth).then((result: ServerStatisticsResult) => {
-        this.statsCache.set(targetMonth, { fetchedAt: Date.now(), result: result });
+        Statistics.statsCache.set(cacheKey, { fetchedAt: Date.now(), result: result });
         if (this.month === targetMonth) {
           this.applyServerStatistics(result);
         }
@@ -170,8 +190,8 @@ export struct Statistics {
           this.loadLocalData();
         }
       }).finally(() => {
-        if (this.loadingMonth === targetMonth) {
-          this.loadingMonth = '';
+        if (Statistics.inFlightKey === cacheKey) {
+          Statistics.inFlightKey = '';
         }
       });
       return;
