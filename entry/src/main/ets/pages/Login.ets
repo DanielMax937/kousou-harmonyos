@@ -41,6 +41,7 @@ struct Login {
   @State tokenExpiresAt: number = 0;
   @State loading: boolean = false;
   @State privacyAgreed: boolean = false;
+  @State localRecordCount: number = 0;
 
   aboutToAppear() {
     const params = router.getParams() as LoginRouteParams;
@@ -168,6 +169,7 @@ struct Login {
     this.accountLabel = '未登录';
     this.displayName = '';
     this.tokenExpiresAt = 0;
+    this.localRecordCount = await RdbUtils.countLocalRecords();
   }
 
   showToast(message: string, backgroundColor: string) {
@@ -196,9 +198,13 @@ struct Login {
     const context = getContext(this) as common.UIAbilityContext;
     try {
       const session = await HuaweiAccountService.login(context);
-      await this.applySession(session);
-      this.showToast('华为账号登录成功', '#a6f499');
-      this.goToAppHome();
+      const migratedCount = await this.applySession(session);
+      if (migratedCount > 0) {
+        this.showToast(`登录成功，正在无损同步 ${migratedCount} 笔本地账单`, '#a6f499');
+      } else {
+        this.showToast('华为账号登录成功', '#a6f499');
+      }
+      this.returnToApp();
     } catch (error) {
       const err = error as BusinessError;
       this.showToast(`华为账号登录失败 ${err.message ?? ''}`, '#ffcac8');
@@ -207,11 +213,20 @@ struct Login {
     }
   }
 
-  async applySession(session: HuaweiAccountSession) {
-    if (!session.authorizationCode) {
-      this.showToast('需要重新登录以获取服务端令牌', '#ffcac8');
+  returnToApp() {
+    if (Number(router.getLength()) > 1) {
+      router.back();
       return;
     }
+    this.goToAppHome();
+  }
+
+  async applySession(session: HuaweiAccountSession): Promise<number> {
+    if (!session.authorizationCode) {
+      this.showToast('需要重新登录以获取服务端令牌', '#ffcac8');
+      return 0;
+    }
+    const previousUserId = this.userId;
     const authResult = await BitstripeApiService.authHuawei(session);
     this.userId = authResult.userId;
     this.huaweiAccountId = authResult.huaweiSub || session.unionID || session.userId;
@@ -220,11 +235,12 @@ struct Login {
     this.huaweiAvatarUri = session.avatarUri;
     this.huaweiEmail = session.email;
     this.appToken = authResult.token;
-    this.accountLabel = this.huaweiAccountLabel();
     this.displayName = session.nickName;
+    this.accountLabel = this.huaweiAccountLabel();
     this.tokenExpiresAt = authResult.expiresAt;
     const context = getContext(this) as common.UIAbilityContext;
-    const lastSyncAt = await RdbUtils.getKousouLastSyncAt(context);
+    const existingLastSync = await RdbUtils.getKousouLastSyncAt(context);
+    const lastSyncAt = previousUserId === this.userId ? existingLastSync : '';
     await RdbUtils.saveKousouAuth(context, {
       userId: this.userId,
       huaweiAccountId: this.huaweiAccountId,
@@ -238,7 +254,9 @@ struct Login {
       accountLabel: this.accountLabel,
       lastSyncAt
     });
-    await RdbUtils.migrateLocalRecordsToUser(this.userId);
+    const migrated = await RdbUtils.migrateLocalRecordsToUser(this.userId);
+    this.localRecordCount = 0;
+    return migrated;
   }
 
   saveProfile() {
@@ -287,14 +305,9 @@ struct Login {
       this.appToken = '';
       this.displayName = '';
       this.tokenExpiresAt = 0;
-      this.isGate = true;
-      this.showToast('已退出登录', '#a6f499');
-      router.replaceUrl({
-        url: CommonConstants.LOGIN_PAGE_URL,
-        params: CommonConstants.loginGateParams()
-      }).catch((error: BusinessError) => {
-        console.error(`[Login] redirect after logout failed, code=${error.code}, message=${error.message}`);
-      });
+      this.isGate = false;
+      this.showToast('已退出登录，切换为本地记账模式', '#a6f499');
+      this.goToAppHome();
     }).catch((error: BusinessError) => {
       this.showToast(`退出失败 ${error.message ?? ''}`, '#ffcac8');
     });
@@ -344,14 +357,9 @@ struct Login {
       this.appToken = '';
       this.displayName = '';
       this.tokenExpiresAt = 0;
-      this.isGate = true;
-      this.showToast('账号已注销', '#a6f499');
-      router.replaceUrl({
-        url: CommonConstants.LOGIN_PAGE_URL,
-        params: CommonConstants.loginGateParams()
-      }).catch((error: BusinessError) => {
-        console.error(`[Login] redirect after deleteAccount failed, code=${error.code}, message=${error.message}`);
-      });
+      this.isGate = false;
+      this.showToast('账号已注销，已切换为本地记账模式', '#a6f499');
+      this.goToAppHome();
     } catch (error) {
       const err = error as BusinessError;
       this.showToast(`注销失败 ${err.message ?? ''}`, '#ffcac8');
@@ -427,7 +435,11 @@ struct Login {
             .fontWeight(FontWeight.Bold)
             .fontColor('#111')
             .width('100%')
-          Text(this.userId === 'local' ? '登录后可同步账单、心愿和自定义分类。' : this.huaweiAccountLabel())
+          Text(this.userId === 'local'
+            ? (this.localRecordCount > 0
+              ? `本机已有 ${this.localRecordCount} 笔账单，登录后将自动无损合并至云端。`
+              : '登录后可同步账单、心愿和自定义分类，并解锁 AI 拍照识票与消费点评。')
+            : this.huaweiAccountLabel())
             .fontSize(14)
             .fontColor('#66736f')
             .width('100%')
@@ -471,7 +483,7 @@ struct Login {
         .border({ radius: 8 })
 
         if (this.userId === 'local') {
-          Button(this.loading ? '登录中...' : '华为账号登录')
+          Button(this.loading ? '登录中...' : '一键华为账号登录')
             .height(44)
             .width('100%')
             .margin({ top: 16 })
@@ -479,6 +491,15 @@ struct Login {
             .fontColor('#1f2f2b')
             .onClick(() => {
               this.loginWithHuawei();
+            })
+          Button('暂不登录，继续本地记账')
+            .height(42)
+            .width('100%')
+            .margin({ top: 10 })
+            .backgroundColor('#edf0ec')
+            .fontColor('#4c5c58')
+            .onClick(() => {
+              this.returnToApp();
             })
         } else {
           Button('保存资料')

@@ -5,18 +5,39 @@ import { MyKeyboard } from './components/MyKeyboard';
 import { Settings } from './components/Settings';
 import { Statistics } from './components/Statistics';
 import { Wishlist } from './components/Wishlist';
+import { preferences } from '@kit.ArkData';
 import { promptAction, router } from '@kit.ArkUI';
-import RdbUtils from '../common/rdbUtils/RdbUtils';
+import RdbUtils, { AccountRecordInput } from '../common/rdbUtils/RdbUtils';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { OnDeviceAccountingAiService } from '../common/ai/OnDeviceAccountingAiService';
 import { ReceiptOcrService } from '../common/ai/ReceiptOcrService';
 import { BitstripeApiService, ReceiptRecognitionItem, ServerAccountRecord } from '../common/server/BitstripeApiService';
 import CommonConstants from '../common/constants/CommonConstants';
+import CustomDialogComponent from '../view/CustomDialogComponent';
+import { GlobalContext } from '../common/utils/GlobalContext';
+import Logger from '../common/utils/Logger';
 
 @Entry
 @Component
 struct Index {
+  private context?: common.UIAbilityContext;
+  privacyDialogController: CustomDialogController = new CustomDialogController({
+    builder: CustomDialogComponent({
+      cancel: () => {
+        this.onPrivacyCancel();
+      },
+      confirm: () => {
+        this.onPrivacyConfirm();
+      }
+    }),
+    alignment: DialogAlignment.Bottom,
+    offset: { dx: 0, dy: CommonConstants.DIALOG_CONTROLLER_DY_OFFSET },
+    customStyle: true,
+    autoCancel: false
+  });
+  @State privacyAgreed: boolean = false;
+  @State localRecordCount: number = 0;
   @State currentMenu: string = 'home';
   @State selectedTag: Tag | null = null;
   @State accountLabel: string = '未登录';
@@ -32,7 +53,7 @@ struct Index {
   private lastSyncAttemptAt: number = 0;
   private hasCheckedAppUpdate: boolean = false;
   private updateCheckTimer: number = -1;
-  @State syncRevision: number = 0;
+  @Watch('handleSyncRevisionChange') @State syncRevision: number = 0;
   @State serverHost: string = CommonConstants.BITSTRIPE_KOUSOU_DEFAULT_HOST;
 
   getMenuTitle(name: string) {
@@ -78,6 +99,35 @@ struct Index {
           .align(Alignment.Center)
           .textAlign(TextAlign.Center)
           .fontColor('#010101')
+      }
+
+      if (this.userId === 'local') {
+        Row() {
+          Text(this.localRecordCount > 0
+            ? `本机已有 ${this.localRecordCount} 笔未同步 · 登录防丢失`
+            : '免登录本地记账中 · 登录后云同步 & AI 识票')
+            .fontSize(12)
+            .fontColor('#2f524a')
+            .layoutWeight(1)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(this.localRecordCount > 0 ? '一键同步' : '一键登录')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#ffffff')
+            .backgroundColor('#2f7468')
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .border({ radius: 12 })
+            .margin({ left: 8 })
+        }
+        .width('92%')
+        .margin({ top: 2, bottom: 6 })
+        .padding({ left: 12, right: 10, top: 8, bottom: 8 })
+        .backgroundColor('#e8f5ef')
+        .border({ radius: 10, width: 1, color: '#b9dfd0' })
+        .onClick(() => {
+          this.goLogin();
+        })
       }
 
       if (this.receiptItems.length > 0) {
@@ -160,7 +210,8 @@ struct Index {
         noteText: $noteText,
         userId: $userId,
         appToken: $appToken,
-        currentMenu: $currentMenu
+        currentMenu: $currentMenu,
+        syncRevision: $syncRevision
       })
         .height(248)
     }
@@ -185,8 +236,7 @@ struct Index {
   }
 
   aboutToAppear() {
-    this.restoreSavedAuth();
-    this.scheduleSilentUpdateCheck();
+    this.context = getContext(this) as common.UIAbilityContext;
   }
 
   aboutToDisappear() {
@@ -196,8 +246,53 @@ struct Index {
     }
   }
 
+  handleSyncRevisionChange() {
+    this.refreshLocalRecordCount();
+  }
+
+  async refreshLocalRecordCount() {
+    this.localRecordCount = await RdbUtils.countLocalRecords();
+  }
+
+  onPrivacyCancel() {
+    this.context?.terminateSelf();
+  }
+
+  onPrivacyConfirm() {
+    this.privacyAgreed = true;
+    preferences.getPreferences(getContext(this), CommonConstants.PREFERENCES_FILE_NAME).then((store: preferences.Preferences) => {
+      store.put(CommonConstants.PREFERENCES_KEY_PRIVACY, false).then(() => {
+        store.flush().then(() => {
+          Logger.info(CommonConstants.LAUNCHER_PAGE_TAG, 'Privacy agreement saved on index page.');
+          this.restoreSavedAuth();
+          this.scheduleSilentUpdateCheck();
+        }).catch((err: Error) => {
+          Logger.error(CommonConstants.LAUNCHER_PAGE_TAG, 'Flush privacy agreement failed, err: ' + err);
+        });
+      }).catch((err: Error) => {
+        Logger.error(CommonConstants.LAUNCHER_PAGE_TAG, 'Save privacy agreement failed, err: ' + err);
+      });
+    }).catch((err: Error) => {
+      Logger.error(CommonConstants.LAUNCHER_PAGE_TAG, 'Get preferences for privacy failed, err: ' + err);
+    });
+  }
+
+  async ensurePrivacyAgreement(): Promise<boolean> {
+    const store = await preferences.getPreferences(getContext(this), CommonConstants.PREFERENCES_FILE_NAME);
+    const needPrivacy = await store.get(CommonConstants.PREFERENCES_KEY_PRIVACY, true);
+    if (needPrivacy) {
+      this.privacyAgreed = false;
+      GlobalContext.getContext().setObject('isJumpPrivacy', false);
+      this.privacyDialogController.open();
+      return false;
+    }
+    this.privacyAgreed = true;
+    GlobalContext.getContext().setObject('isJumpPrivacy', false);
+    return true;
+  }
+
   scheduleSilentUpdateCheck() {
-    if (this.hasCheckedAppUpdate) {
+    if (this.hasCheckedAppUpdate || !this.privacyAgreed) {
       return;
     }
     this.hasCheckedAppUpdate = true;
@@ -213,7 +308,17 @@ struct Index {
   }
 
   onPageShow() {
-    this.restoreSavedAuth();
+    this.context = getContext(this) as common.UIAbilityContext;
+    this.bootstrapPage();
+  }
+
+  async bootstrapPage() {
+    const agreed = await this.ensurePrivacyAgreement();
+    if (!agreed) {
+      return;
+    }
+    await this.restoreSavedAuth();
+    this.scheduleSilentUpdateCheck();
   }
 
   async restoreSavedAuth() {
@@ -226,18 +331,14 @@ struct Index {
       this.userId = savedAuth.userId;
       this.appToken = savedAuth.token;
       this.accountLabel = savedAuth.accountLabel;
+      await this.refreshLocalRecordCount();
       this.syncWithServer(authChanged);
       return;
     }
     this.userId = 'local';
     this.appToken = '';
     this.accountLabel = '未登录';
-    router.replaceUrl({
-      url: CommonConstants.LOGIN_PAGE_URL,
-      params: CommonConstants.loginGateParams()
-    }).catch((error: BusinessError) => {
-      console.error(`[Index] redirect to login failed, code=${error.code}, message=${error.message}`);
-    });
+    await this.refreshLocalRecordCount();
   }
 
   goLogin() {
@@ -257,13 +358,23 @@ struct Index {
     }
     this.syncInFlight = true;
     this.lastSyncAttemptAt = now;
-    let syncedDeltaCount = 0;
+    let uploadedCount = 0;
+    let pulledCount = 0;
     const context = getContext(this) as common.UIAbilityContext;
-    RdbUtils.queryPendingRecords(this.userId).then((records) => {
-      syncedDeltaCount += records.length;
-      const tasks = records.map((record) => {
+    RdbUtils.migrateLocalRecordsToUser(this.userId).catch(() => 0).then(() => {
+      return RdbUtils.queryPendingRecords(this.userId);
+    }).then((records: Array<AccountRecordInput>) => {
+      const tasks = records.map((record: AccountRecordInput) => {
+        const amt = Number(record.AMOUNT);
+        if (!Number.isFinite(amt) || amt <= 0 || amt > 9999999999.99) {
+          console.warn(`[ServerSync] skip invalid local record amount=${record.AMOUNT} id=${record.RECORD_ID}`);
+          return Promise.resolve();
+        }
         return BitstripeApiService.createRecord(this.appToken, record).then(() => {
-          return RdbUtils.markRecordSynced(record.RECORD_ID ?? '');
+          uploadedCount += 1;
+          return RdbUtils.markRecordSynced(record.RECORD_ID ?? '').then(() => {});
+        }).catch((err: BusinessError) => {
+          console.warn(`[ServerSync] upload pending record failed id=${record.RECORD_ID}, msg=${err.message}`);
         });
       });
       return Promise.all(tasks);
@@ -272,7 +383,7 @@ struct Index {
     }).then((lastSyncAt: string) => {
       return BitstripeApiService.syncRecords(this.appToken, lastSyncAt);
     }).then((records: ServerAccountRecord[]) => {
-      syncedDeltaCount += records.length;
+      pulledCount = records.length;
       const tasks = records.map((record) => {
         return RdbUtils.upsertServerRecord({
           RECORD_ID: record.recordId,
@@ -303,8 +414,17 @@ struct Index {
         return Promise.resolve();
       });
     }).then(() => {
-      if (syncedDeltaCount > 0 || force) {
+      this.refreshLocalRecordCount();
+      if (uploadedCount > 0 || pulledCount > 0 || force) {
         this.syncRevision += 1;
+      }
+      if (uploadedCount > 0) {
+        promptAction.showToast({
+          message: `已无损同步 ${uploadedCount} 笔本地账单至云端`,
+          shadow: ShadowStyle.OUTER_DEFAULT_SM,
+          alignment: Alignment.Top,
+          backgroundColor: '#a6f499'
+        });
       }
     }).catch((error: BusinessError) => {
       console.error(`[ServerSync] sync failed, code=${error.code}, message=${error.message}`);
@@ -319,9 +439,24 @@ struct Index {
     }
     this.ocrLoading = true;
     try {
-      if (!this.appToken) {
-        promptAction.showToast({message: '请先登录华为账号', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
-        this.goLogin();
+      if (!this.appToken || this.userId === 'local') {
+        AlertDialog.show({
+          title: '登录解锁 AI 拍照识票',
+          message: 'AI 票据识别与云端同步需登录华为账号，当前本机账单将在登录后自动无损合并至云端。',
+          autoCancel: true,
+          alignment: DialogAlignment.Center,
+          primaryButton: {
+            value: '继续本地记账',
+            action: () => {}
+          },
+          secondaryButton: {
+            value: '一键华为登录',
+            fontColor: '#2f7468',
+            action: () => {
+              this.goLogin();
+            }
+          }
+        });
         return;
       }
       const result = await ReceiptOcrService.recognizeFromPicker(this.appToken);

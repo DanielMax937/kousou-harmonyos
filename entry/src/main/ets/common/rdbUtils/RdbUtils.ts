@@ -185,6 +185,7 @@ export default class RdbUtils {
     await store.delete(RdbUtils.PREFERENCES_KEY_KOUSOU_HUAWEI_NICK_NAME);
     await store.delete(RdbUtils.PREFERENCES_KEY_KOUSOU_HUAWEI_AVATAR_URI);
     await store.delete(RdbUtils.PREFERENCES_KEY_KOUSOU_HUAWEI_EMAIL);
+    await store.delete(RdbUtils.PREFERENCES_KEY_KOUSOU_LAST_SYNC_AT);
     await store.flush();
   }
 
@@ -256,17 +257,26 @@ export default class RdbUtils {
     }, predicates);
   }
 
+  static countLocalRecords(): Promise<number> {
+    return RdbUtils.waitReady().then(() => {
+      const predicates = new relationalStore.RdbPredicates(RdbUtils.ACCOUNT_TABLE);
+      predicates.equalTo('USER_ID', 'local');
+      predicates.notEqualTo('IS_DELETED', 1);
+      return RdbUtils.queryRecords(predicates).then((records) => records.length);
+    }).catch(() => 0);
+  }
+
   static migrateLocalRecordsToUser(userId: string): Promise<number> {
-    const predicates = new relationalStore.RdbPredicates(RdbUtils.ACCOUNT_TABLE);
-    predicates.equalTo('USER_ID', 'local');
-    predicates.notEqualTo('IS_DELETED', 1);
-    return RdbUtils.getStore().update({
-      USER_ID: userId,
-      SYNC_STATUS: 'PENDING',
-      UPDATED_AT: RdbUtils.createTimestamp(),
-      DEVICE_ID: RdbUtils.DEVICE_ID,
-      VERSION: 2
-    }, predicates);
+    return RdbUtils.waitReady().then(() => {
+      const predicates = new relationalStore.RdbPredicates(RdbUtils.ACCOUNT_TABLE);
+      predicates.equalTo('USER_ID', 'local');
+      predicates.notEqualTo('IS_DELETED', 1);
+      return RdbUtils.getStore().update({
+        USER_ID: userId,
+        SYNC_STATUS: 'PENDING',
+        DEVICE_ID: RdbUtils.DEVICE_ID
+      }, predicates);
+    });
   }
 
   static hasPendingRecords(): Promise<boolean> {
@@ -303,30 +313,36 @@ export default class RdbUtils {
   }
 
   static upsertServerRecord(record: AccountRecordInput): Promise<void> {
-    const predicates = new relationalStore.RdbPredicates(RdbUtils.ACCOUNT_TABLE);
-    predicates.equalTo('RECORD_ID', record.RECORD_ID ?? '');
-    return RdbUtils.queryRecords(predicates).then((items) => {
-      if (items.length === 0) {
-        return RdbUtils.insertAccount(record).then(() => {});
-      }
-      const existing = items[0];
-      if ((existing.UPDATED_AT ?? '') > (record.UPDATED_AT ?? '')) {
-        return;
-      }
-      return RdbUtils.getStore().update({
-        TAG: record.TAG,
-        TAG_ID: record.TAG_ID ?? 0,
-        IS_USER_TAG: record.IS_USER_TAG ?? 0,
-        TYPE: record.TYPE,
-        AMOUNT: record.AMOUNT,
-        USER_ID: record.USER_ID,
-        NOTE: record.NOTE ?? '',
-        SYNC_STATUS: 'SYNCED',
-        UPDATED_AT: record.UPDATED_AT,
-        DEVICE_ID: record.DEVICE_ID,
-        IS_DELETED: record.IS_DELETED ?? 0,
-        VERSION: record.VERSION ?? 1
-      }, predicates).then(() => {});
+    return RdbUtils.waitReady().then(() => {
+      const predicates = new relationalStore.RdbPredicates(RdbUtils.ACCOUNT_TABLE);
+      predicates.equalTo('RECORD_ID', record.RECORD_ID ?? '');
+      return RdbUtils.queryRecords(predicates).then((items) => {
+        if (items.length === 0) {
+          return RdbUtils.insertAccount(record).then(() => {});
+        }
+        const existing = items[0];
+        // Never overwrite an unsynced local pending record or a newer local timestamp
+        if (existing.SYNC_STATUS === 'PENDING') {
+          return;
+        }
+        if ((existing.UPDATED_AT ?? '') > (record.UPDATED_AT ?? '')) {
+          return;
+        }
+        return RdbUtils.getStore().update({
+          TAG: record.TAG,
+          TAG_ID: record.TAG_ID ?? 0,
+          IS_USER_TAG: record.IS_USER_TAG ?? 0,
+          TYPE: record.TYPE,
+          AMOUNT: record.AMOUNT,
+          USER_ID: record.USER_ID,
+          NOTE: record.NOTE ?? '',
+          SYNC_STATUS: 'SYNCED',
+          UPDATED_AT: record.UPDATED_AT,
+          DEVICE_ID: record.DEVICE_ID,
+          IS_DELETED: record.IS_DELETED ?? 0,
+          VERSION: record.VERSION ?? 1
+        }, predicates).then(() => {});
+      });
     });
   }
 

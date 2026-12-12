@@ -95,16 +95,12 @@ export struct Home {
       res.forEach((item)=> {
         console.log('RdbInfo', item.toString())
         const target = INIT_TAG.find((tag)=>tag.name === item.tag )
-        if (!target) {
-          console.warn(`[RdbInfo] skip unknown tag ${item.tag}`);
-          return;
-        }
         homeRecordList.push({
           createAt: item.createAt,
           amount: item.amount,
           category: item.type,
-          note: "",
-          tagId: target.id
+          note: item.tag,
+          tagId: target ? target.id : 0
         })
       })
 
@@ -129,8 +125,8 @@ export struct Home {
         return total
       }, 0)
 
-      this.todayIncome = todayTotalIncome;
-      this.todayCost = todayTotalCost;
+      this.todayIncome = Number(todayTotalIncome.toFixed(2));
+      this.todayCost = Number(todayTotalCost.toFixed(2));
 
       let formatObj: FormatRecordObject = {}
       homeRecordList.forEach((item) => {
@@ -139,7 +135,7 @@ export struct Home {
         const amount = item.amount;
         const createAt = item.createAt;
 
-        let matchedTag: MatchTag = { icon: '', name: '' }
+        let matchedTag: MatchTag = { icon: 'daily', name: item.note || '记账' }
         INIT_TAG.forEach((tag: Tag) => {
           const icon = tag.icon;
           const name = tag.name;

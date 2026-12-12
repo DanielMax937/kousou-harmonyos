@@ -174,12 +174,18 @@ export struct Wishlist {
 
         if (!this.appToken || this.userId === 'local') {
           Column() {
-            Text('登录后可创建心愿目标和储蓄计划')
+            Text('登录华为账号解锁心愿规划与 AI 分析')
               .fontSize(15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#1f2f2b')
+              .width('100%')
+            Text('支持定制储蓄计划与 AI 流式分析，本机已记账单将在登录后自动无损同步云端。')
+              .fontSize(12)
               .fontColor('#66736f')
               .width('100%')
-            Button('去登录')
-              .height(38)
+              .margin({ top: 6 })
+            Button('一键华为账号登录')
+              .height(40)
               .width('100%')
               .margin({ top: 12 })
               .backgroundColor('#a1e0cf')

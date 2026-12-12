@@ -39,6 +39,7 @@ export struct MyKeyboard {
   @Link userId: string;
   @Link appToken: string;
   @Link currentMenu: string;
+  @Link syncRevision: number;
 
   dialogController: CustomDialogController = new CustomDialogController({
     builder: CustomDialogExample(),
@@ -271,7 +272,8 @@ export struct MyKeyboard {
                     RdbUtils.markSyncStatus(recordId, 'PENDING').catch(() => {});
                   });
                 }
-                this.showToast(this.userId === 'local' ? '记账成功，登录后可保存到服务端' : '记账成功，已提交服务端保存', '#a6f499')
+                this.syncRevision += 1;
+                this.showToast(this.userId === 'local' ? '已记入本机，登录华为账号可同步云端' : '记账成功，已同步云端', '#a6f499')
                 this.selectedTag = null;
                 this.parsedAmount = '';
                 this.smartText = '';

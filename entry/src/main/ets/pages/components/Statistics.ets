@@ -516,23 +516,36 @@ export struct Statistics {
           .border({ radius: 8 })
 
         if (!this.appToken || this.userId === 'local') {
-          Row() {
-            Text('登录后可使用 AI 消费点评')
-              .fontSize(14)
+          Column() {
+            Row() {
+              Text(this.recordCount > 0 ? `已在本机记录 ${this.recordCount} 笔账单` : '免登录本地统计中')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#1f2f2b')
+                .layoutWeight(1)
+              Text('一键登录')
+                .fontSize(13)
+                .fontWeight(FontWeight.Medium)
+                .fontColor('#2f7468')
+                .onClick(() => {
+                  this.goLogin();
+                })
+            }
+            .width('100%')
+            Text('登录华为账号即可自动无损同步云端，并解锁 AI 消费点评')
+              .fontSize(12)
               .fontColor('#66736f')
-              .layoutWeight(1)
-            Text('去登录')
-              .fontSize(14)
-              .fontColor('#2f7468')
-              .onClick(() => {
-                this.goLogin();
-              })
+              .width('100%')
+              .margin({ top: 4 })
           }
           .width('100%')
           .padding({ top: 12, bottom: 12, left: 14, right: 14 })
           .margin({ top: 10 })
-          .backgroundColor('#f2f5f0')
-          .border({ radius: 8 })
+          .backgroundColor('#e8f5ef')
+          .border({ radius: 8, width: 1, color: '#b9dfd0' })
+          .onClick(() => {
+            this.goLogin();
+          })
         } else if (this.recordCount >= 1 && this.aiTips.length === 0) {
           Column() {
             Row() {
