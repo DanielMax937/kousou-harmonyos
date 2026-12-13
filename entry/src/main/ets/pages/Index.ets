@@ -105,7 +105,7 @@ struct Index {
         Row() {
           Text(this.localRecordCount > 0
             ? `本机已有 ${this.localRecordCount} 笔未同步 · 登录防丢失`
-            : '免登录本地记账中 · 登录后云同步 & AI 识票')
+            : '本地免登录记账 · 登录云同步与识票')
             .fontSize(12)
             .fontColor('#2f524a')
             .layoutWeight(1)
