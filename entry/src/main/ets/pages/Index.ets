@@ -48,7 +48,7 @@ struct Index {
   @State parsedAmount: string = '';
   @State ocrLoading: boolean = false;
   @State receiptItems: ReceiptRecognitionItem[] = [];
-  private static readonly SYNC_COOLDOWN_MS: number = 10000;
+  private static readonly SYNC_COOLDOWN_MS: number = 30000;
   private syncInFlight: boolean = false;
   private lastSyncAttemptAt: number = 0;
   private hasCheckedAppUpdate: boolean = false;

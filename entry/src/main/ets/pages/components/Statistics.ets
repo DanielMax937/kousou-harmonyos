@@ -39,8 +39,8 @@ export struct Statistics {
   @State dailyStats: DailyStat[] = [];
   @State showMonthPicker: boolean = false;
   @State pickerYear: number = 2026;
-  private static readonly STATS_CACHE_TTL_MS: number = 8000;
-  private static readonly TAB_RELOAD_THROTTLE_MS: number = 6000;
+  private static readonly STATS_CACHE_TTL_MS: number = 45000;
+  private static readonly TAB_RELOAD_THROTTLE_MS: number = 30000;
   private static readonly MONTH_SWITCH_DEBOUNCE_MS: number = 250;
   private static statsCache: Map<string, CachedStatisticsEntry> = new Map<string, CachedStatisticsEntry>();
   private static lastFetchAtMap: Map<string, number> = new Map<string, number>();

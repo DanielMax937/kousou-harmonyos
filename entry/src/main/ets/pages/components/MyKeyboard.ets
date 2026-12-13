@@ -193,6 +193,57 @@ export struct MyKeyboard {
     }
   }
 
+  commitRecord(finalAmount: string) {
+    if (!this.selectedTag) {
+      return;
+    }
+    if (RdbUtils.getStore()) {
+      const now = RdbUtils.nowIsoString();
+      const record: AccountRecordInput = {
+        RECORD_ID: RdbUtils.newRecordId(),
+        TAG: this.selectedTag.name,
+        TAG_ID: this.selectedTag.id,
+        IS_USER_TAG: this.selectedTag.isUserTag ? 1 : 0,
+        TYPE: this.selectedTag.category,
+        AMOUNT: finalAmount,
+        USER_ID: this.userId,
+        NOTE: this.noteText || this.smartText,
+        CREATE_AT: now,
+        UPDATED_AT: now,
+        DEVICE_ID: RdbUtils.DEVICE_ID,
+        VERSION: 1,
+        IS_DELETED: 0,
+        SYNC_STATUS: this.userId === 'local' ? 'LOCAL' : 'PENDING'
+      };
+      RdbUtils.insertAccount(record).then((recordId: number) => {
+        if (this.userId === 'local') {
+          RdbUtils.markSyncStatus(recordId, 'LOCAL').catch(() => {});
+        } else if (!this.appToken) {
+          RdbUtils.markSyncStatus(recordId, 'PENDING').catch(() => {});
+        } else {
+          BitstripeApiService.createRecord(this.appToken, record).then(() => {
+            RdbUtils.markSyncStatus(recordId, 'SYNCED').catch((err: BusinessError) => {
+              console.error(`[RdbInfo] mark sync status failed, code is ${err.code},message is ${err.message}`);
+            });
+          }).catch((err: BusinessError) => {
+            console.error(`[ServerSync] create record failed, code is ${err.code},message is ${err.message}`);
+            RdbUtils.markSyncStatus(recordId, 'PENDING').catch(() => {});
+          });
+        }
+        this.syncRevision += 1;
+        this.showToast(this.userId === 'local' ? '已记入本机，登录华为账号可同步云端' : '记账成功，已同步云端', '#a6f499');
+        this.selectedTag = null;
+        this.parsedAmount = '';
+        this.smartText = '';
+        this.noteText = '';
+        this.currentMenu = 'home';
+      }).catch((err: BusinessError) => {
+        console.log(`[RdbInfo]ExecuteSql failed, code is ${err.code},message is ${err.message}`);
+      });
+    }
+    this.totalValue = '0';
+  }
+
   build() {
     Grid(undefined, this.layoutOptions) {
       ForEach(this.idx, (item: string, index: number) => {
@@ -239,51 +290,27 @@ export struct MyKeyboard {
               return;
             }
             const finalAmount = Number(parsedAmountNum.toFixed(2)).toString();
-            if(RdbUtils.getStore()) {
-              const now = RdbUtils.nowIsoString();
-              const record: AccountRecordInput = {
-                RECORD_ID: RdbUtils.newRecordId(),
-                TAG: this.selectedTag.name,
-                TAG_ID: this.selectedTag.id,
-                IS_USER_TAG: this.selectedTag.isUserTag ? 1 : 0,
-                TYPE: this.selectedTag.category,
-                AMOUNT: finalAmount,
-                USER_ID: this.userId,
-                NOTE: this.noteText || this.smartText,
-                CREATE_AT: now,
-                UPDATED_AT: now,
-                DEVICE_ID: RdbUtils.DEVICE_ID,
-                VERSION: 1,
-                IS_DELETED: 0,
-                SYNC_STATUS: this.userId === 'local' ? 'LOCAL' : 'PENDING'
-              };
-              RdbUtils.insertAccount(record).then((recordId: number)=> {
-                if (this.userId === 'local') {
-                  RdbUtils.markSyncStatus(recordId, 'LOCAL').catch(() => {});
-                } else if (!this.appToken) {
-                  RdbUtils.markSyncStatus(recordId, 'PENDING').catch(() => {});
-                } else {
-                  BitstripeApiService.createRecord(this.appToken, record).then(() => {
-                    RdbUtils.markSyncStatus(recordId, 'SYNCED').catch((err: BusinessError) => {
-                      console.error(`[RdbInfo] mark sync status failed, code is ${err.code},message is ${err.message}`);
-                    });
-                  }).catch((err: BusinessError) => {
-                    console.error(`[ServerSync] create record failed, code is ${err.code},message is ${err.message}`);
-                    RdbUtils.markSyncStatus(recordId, 'PENDING').catch(() => {});
-                  });
+            if (parsedAmountNum >= 100000) {
+              AlertDialog.show({
+                title: '大额记账确认',
+                message: `当前金额 ¥${finalAmount} 较大，确认记录这笔账单吗？`,
+                autoCancel: true,
+                alignment: DialogAlignment.Center,
+                primaryButton: {
+                  value: '返回修改',
+                  action: () => {}
+                },
+                secondaryButton: {
+                  value: '确认记账',
+                  fontColor: '#2f7468',
+                  action: () => {
+                    this.commitRecord(finalAmount);
+                  }
                 }
-                this.syncRevision += 1;
-                this.showToast(this.userId === 'local' ? '已记入本机，登录华为账号可同步云端' : '记账成功，已同步云端', '#a6f499')
-                this.selectedTag = null;
-                this.parsedAmount = '';
-                this.smartText = '';
-                this.noteText = '';
-                this.currentMenu = 'home';
-              }).catch((err: BusinessError) => {
-                console.log(`[RdbInfo]ExecuteSql failed, code is ${err.code},message is ${err.message}`);
-              })
+              });
+              return;
             }
-            this.totalValue = '0'
+            this.commitRecord(finalAmount);
           } else {
             const result =  this.updateOutput(text, '' + this.totalValue)
             if(result.length > 20) return
