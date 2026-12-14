@@ -322,10 +322,6 @@ export class BitstripeApiService {
     return envelope.records;
   }
 
-  static async recognizeReceipt(token: string, payload: ReceiptRequestPayload): Promise<ReceiptRecognitionResult> {
-    return BitstripeApiService.post<ReceiptRecognitionResult>('/receipt/recognize', payload, token);
-  }
-
   static async getProfile(token: string): Promise<ServerProfile> {
     const envelope = await BitstripeApiService.get<ProfileResult>('/profile', token);
     return envelope.profile;

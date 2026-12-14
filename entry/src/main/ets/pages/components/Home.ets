@@ -42,8 +42,6 @@ export struct Home {
   @Watch('handleMenuChange') @Link currentMenu: string;
   @Link userId: string;
   @Watch('handleSyncChange') @Link syncRevision: number;
-  @Prop ocrLoading: boolean = false;
-  onRecognizeImage: () => void = () => {};
 
   aboutToAppear() {
     if(RdbUtils.getStore()) {
@@ -257,18 +255,6 @@ export struct Home {
             .fontSize(14)
             .onClick(() => {
               this.currentMenu = 'money';
-            })
-
-          Text(this.ocrLoading ? '识别中...' : '识别图片')
-            .fontSize(14)
-            .fontColor('#2f7468')
-            .decoration({ type: TextDecorationType.Underline, color: '#2f7468' })
-            .margin({ bottom: 12 })
-            .opacity(this.ocrLoading ? 0.6 : 1)
-            .onClick(() => {
-              if (!this.ocrLoading) {
-                this.onRecognizeImage();
-              }
             })
 
           Row() {

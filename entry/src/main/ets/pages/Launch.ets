@@ -29,7 +29,7 @@ struct LauncherPage {
         .fontSize(28)
         .fontWeight(FontWeight.Bold)
         .fontColor('#111')
-      Text('免登录本地记账 · AI 识票与云同步')
+      Text('免登录极简记账 · 本地安全存储')
         .fontSize(14)
         .fontColor('#7d8985')
         .margin({ top: 8 })

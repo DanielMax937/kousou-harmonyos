@@ -438,7 +438,7 @@ struct Login {
           Text(this.userId === 'local'
             ? (this.localRecordCount > 0
               ? `本机已有 ${this.localRecordCount} 笔账单，登录后将自动无损合并至云端。`
-              : '登录后可同步账单、心愿和自定义分类，并解锁 AI 拍照识票与消费点评。')
+              : '登录后可云端同步账单、心愿计划和自定义分类，换机不丢账。')
             : this.huaweiAccountLabel())
             .fontSize(14)
             .fontColor('#66736f')

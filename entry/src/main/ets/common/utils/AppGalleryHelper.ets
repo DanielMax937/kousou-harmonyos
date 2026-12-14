@@ -72,8 +72,8 @@ export class AppGalleryHelper {
     try {
       const cleanCode = inviteCode.trim();
       const shareText = cleanCode.length > 0
-        ? `推荐一款纯血鸿蒙极简无广告记账 App「抠搜记账」：拍照自动识别小票、支持 AI 消费点评！在华为应用市场搜索「抠搜记账」即可下载，我的邀请码：${cleanCode}`
-        : `推荐一款纯血鸿蒙极简无广告记账 App「抠搜记账」：拍照自动识别小票、支持 AI 消费点评！在华为应用市场搜索「抠搜记账」即可免费体验。`;
+        ? `推荐一款免登录、无广告的鸿蒙记账应用「抠搜记账」：打开即记、支持月度图表统计与云同步。在华为应用市场搜索「抠搜记账」即可下载，我的邀请码：${cleanCode}`
+        : `推荐一款免登录、无广告的鸿蒙记账应用「抠搜记账」：打开即记、支持月度图表统计与云同步。在华为应用市场搜索「抠搜记账」即可免费使用。`;
       const pasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, shareText);
       const systemPasteboard = pasteboard.getSystemPasteboard();
       await systemPasteboard.setData(pasteData);

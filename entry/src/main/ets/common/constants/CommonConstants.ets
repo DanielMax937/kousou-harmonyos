@@ -224,7 +224,7 @@ export default class CommonConstants {
 
   static readonly PREFERENCES_KEY_DEVICE_ID: string = 'DeviceId';
 
-  static readonly APP_VERSION_NAME: string = '1.2.0';
+  static readonly APP_VERSION_NAME: string = '1.2.1';
 
   static readonly BITSTRIPE_KOUSOU_DEFAULT_HOST: string = 'https://www.bitstripe.cn';
 
@@ -232,6 +232,5 @@ export default class CommonConstants {
 
   static readonly BITSTRIPE_KOUSOU_API_BASE_URL: string = `${CommonConstants.BITSTRIPE_KOUSOU_DEFAULT_HOST}${CommonConstants.BITSTRIPE_KOUSOU_API_BASE_PATH}`;
 
-  static readonly RECEIPT_LLM_API_URL: string = `${CommonConstants.BITSTRIPE_KOUSOU_API_BASE_URL}/receipt/recognize`;
 
 }

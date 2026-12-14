@@ -10,9 +10,7 @@ import { promptAction, router } from '@kit.ArkUI';
 import RdbUtils, { AccountRecordInput } from '../common/rdbUtils/RdbUtils';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
-import { OnDeviceAccountingAiService } from '../common/ai/OnDeviceAccountingAiService';
-import { ReceiptOcrService } from '../common/ai/ReceiptOcrService';
-import { BitstripeApiService, ReceiptRecognitionItem, ServerAccountRecord } from '../common/server/BitstripeApiService';
+import { BitstripeApiService, ServerAccountRecord } from '../common/server/BitstripeApiService';
 import CommonConstants from '../common/constants/CommonConstants';
 import CustomDialogComponent from '../view/CustomDialogComponent';
 import { GlobalContext } from '../common/utils/GlobalContext';
@@ -46,8 +44,6 @@ struct Index {
   @State smartText: string = '';
   @State noteText: string = '';
   @State parsedAmount: string = '';
-  @State ocrLoading: boolean = false;
-  @State receiptItems: ReceiptRecognitionItem[] = [];
   private static readonly SYNC_COOLDOWN_MS: number = 30000;
   private syncInFlight: boolean = false;
   private lastSyncAttemptAt: number = 0;
@@ -105,7 +101,7 @@ struct Index {
         Row() {
           Text(this.localRecordCount > 0
             ? `本机已有 ${this.localRecordCount} 笔未同步 · 登录防丢失`
-            : '本地免登录记账 · 登录云同步与识票')
+            : '免登录本地记账 · 登录一键云同步')
             .fontSize(12)
             .fontColor('#2f524a')
             .layoutWeight(1)
@@ -130,50 +126,10 @@ struct Index {
         })
       }
 
-      if (this.receiptItems.length > 0) {
-        Column() {
-          ForEach(this.receiptItems, (item: ReceiptRecognitionItem, index: number) => {
-            Row() {
-              Text(`${item.category || '日用品'} · ${item.description || '票据项目'}`)
-                .fontSize(12)
-                .fontColor('#34413d')
-                .layoutWeight(1)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-              Text(`¥${item.amount}`)
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor('#111')
-            }
-            .width('100%')
-            .padding({ top: 5, bottom: 5 })
-          }, (item: ReceiptRecognitionItem, index: number) => `${index}_${item.description}_${item.amount}`)
-          Button('全部入账')
-            .fontSize(13)
-            .height(34)
-            .width('100%')
-            .margin({ top: 6 })
-            .backgroundColor('#a1e0cf')
-            .fontColor('#1f2f2b')
-            .onClick(() => {
-              this.saveReceiptItems();
-            })
-        }
-        .width('100%')
-        .margin({ top: 4, bottom: 4 })
-        .padding({ left: 14, right: 14, top: 8, bottom: 8 })
-        .backgroundColor('#fff')
-        .border({ radius: 8, width: 1, color: '#edf0ec' })
-      }
-
       Home({
         currentMenu: $currentMenu,
         userId: $userId,
-        syncRevision: $syncRevision,
-        ocrLoading: this.ocrLoading,
-        onRecognizeImage: (): void => {
-          this.recognizeReceiptImage();
-        }
+        syncRevision: $syncRevision
       })
         .layoutWeight(1)
     }
@@ -433,128 +389,6 @@ struct Index {
     });
   }
 
-  async recognizeReceiptImage() {
-    if (this.ocrLoading) {
-      return;
-    }
-    this.ocrLoading = true;
-    try {
-      if (!this.appToken || this.userId === 'local') {
-        AlertDialog.show({
-          title: '登录解锁 AI 拍照识票',
-          message: 'AI 票据识别与云端同步需登录华为账号，当前本机账单将在登录后自动无损合并至云端。',
-          autoCancel: true,
-          alignment: DialogAlignment.Center,
-          primaryButton: {
-            value: '继续本地记账',
-            action: () => {}
-          },
-          secondaryButton: {
-            value: '一键华为登录',
-            fontColor: '#2f7468',
-            action: () => {
-              this.goLogin();
-            }
-          }
-        });
-        return;
-      }
-      const result = await ReceiptOcrService.recognizeFromPicker(this.appToken);
-      if (!result) {
-        return;
-      }
-      this.smartText = result.text;
-      const sanitizedItems: ReceiptRecognitionItem[] = [];
-      for (let i = 0; i < result.items.length; i++) {
-        const item = result.items[i];
-        const cleaned = `${item.amount ?? ''}`.replace(/[^\d.-]/g, '');
-        const numericAmount = Math.abs(Number(cleaned));
-        if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 9999999999.99) {
-          continue;
-        }
-        const normalized: ReceiptRecognitionItem = {
-          description: item.description ?? result.text,
-          amount: Number(numericAmount.toFixed(2)).toString(),
-          type: item.type === 'income' ? 'income' : 'cost',
-          category: item.category || result.tag || '日用品',
-          date: item.date,
-          selected: true
-        };
-        sanitizedItems.push(normalized);
-      }
-      this.receiptItems = sanitizedItems;
-      if (result.amount) {
-        this.parsedAmount = result.amount;
-      }
-      if (result.tag) {
-        const tag = INIT_TAG.find((item) => item.name === result.tag);
-        if (tag) {
-          this.selectedTag = tag;
-        }
-      }
-      if (this.receiptItems.length === 0) {
-        this.applyOnDeviceAi();
-      }
-    } catch (error) {
-      const err = error as BusinessError;
-      promptAction.showToast({message: `图片识别失败 ${err.message ?? ''}`, shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
-    } finally {
-      this.ocrLoading = false;
-    }
-  }
-
-  applyOnDeviceAi() {
-    const intent = OnDeviceAccountingAiService.parse(this.smartText);
-    if (!intent) {
-      promptAction.showToast({message: '未识别到金额或分类', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
-      return;
-    }
-    this.selectedTag = intent.tag;
-    this.parsedAmount = intent.amount;
-    this.currentMenu = 'money';
-    promptAction.showToast({message: `已识别 ${intent.tag.name} ¥${intent.amount}`, shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#a6f499'})
-  }
-
-  saveReceiptItems() {
-    if (!this.appToken || this.userId === 'local') {
-      promptAction.showToast({message: '请先登录华为账号', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
-      this.goLogin();
-      return;
-    }
-    if (this.receiptItems.length === 0) {
-      return;
-    }
-    const validItems: ReceiptRecognitionItem[] = [];
-    for (let i = 0; i < this.receiptItems.length; i++) {
-      const item = this.receiptItems[i];
-      const num = Number(item.amount);
-      if (Number.isFinite(num) && num > 0 && num <= 9999999999.99) {
-        const cleanItem: ReceiptRecognitionItem = {
-          description: item.description,
-          amount: Number(num.toFixed(2)).toString(),
-          type: item.type === 'income' ? 'income' : 'cost',
-          category: item.category || '日用品',
-          date: item.date,
-          selected: item.selected
-        };
-        validItems.push(cleanItem);
-      }
-    }
-    if (validItems.length === 0) {
-      promptAction.showToast({message: '金额需大于 0，无可入账项目', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
-      return;
-    }
-    BitstripeApiService.batchCreateRecords(this.appToken, validItems).then(() => {
-      this.receiptItems = [];
-      this.smartText = '';
-      this.parsedAmount = '';
-      this.selectedTag = null;
-      this.syncWithServer(true);
-      promptAction.showToast({message: '票据项目已入账', shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#a6f499'})
-    }).catch((error: BusinessError) => {
-      promptAction.showToast({message: `批量入账失败 ${error.message ?? ''}`, shadow: ShadowStyle.OUTER_DEFAULT_SM , alignment: Alignment.Top, backgroundColor: '#ffcac8'})
-    });
-  }
 
   build() {
     RelativeContainer() {

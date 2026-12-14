@@ -122,12 +122,12 @@ export struct Wishlist {
       if (!this.streamedAnalysisMap[goal.goalId]) {
         this.streamedAnalysisMap[goal.goalId] = analysis.rawOutput || analysis.suggestions.join('\n');
       }
-      this.showToast('AI 分析已生成', '#a6f499');
+      this.showToast('储蓄计划已更新', '#a6f499');
     }).catch((error: BusinessError) => {
       BitstripeApiService.analyzeGoal(this.appToken, goal.goalId).then((analysis: ServerGoalAnalysis) => {
         this.analysisMap[goal.goalId] = analysis;
         this.streamedAnalysisMap[goal.goalId] = analysis.rawOutput || analysis.suggestions.join('\n');
-        this.showToast('AI 分析已生成', '#a6f499');
+        this.showToast('储蓄计划已更新', '#a6f499');
       }).catch((fallbackError: BusinessError) => {
         this.showToast(`分析失败 ${fallbackError.message ?? error.message ?? ''}`, '#ffcac8');
       });
@@ -174,12 +174,12 @@ export struct Wishlist {
 
         if (!this.appToken || this.userId === 'local') {
           Column() {
-            Text('登录华为账号解锁心愿规划与 AI 分析')
+            Text('登录华为账号同步心愿存钱计划')
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
               .fontColor('#1f2f2b')
               .width('100%')
-            Text('支持定制储蓄计划与 AI 流式分析，本机已记账单将在登录后自动无损同步云端。')
+            Text('创建旅行、购物或攒钱目标，自动测算每日储蓄额，本机账单登录后无损同步。')
               .fontSize(12)
               .fontColor('#66736f')
               .width('100%')
@@ -344,7 +344,7 @@ export struct Wishlist {
                 .onClick(() => {
                   this.editGoal(goal);
                 })
-              Button(this.streamingGoalId === goal.goalId ? '分析中...' : 'AI 分析')
+              Button(this.streamingGoalId === goal.goalId ? '测算中...' : '储蓄测算')
                 .height(34)
                 .layoutWeight(1)
                 .margin({ left: 8 })

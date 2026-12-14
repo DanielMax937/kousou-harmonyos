@@ -532,7 +532,7 @@ export struct Statistics {
                 })
             }
             .width('100%')
-            Text('登录华为账号即可自动无损同步云端，并解锁 AI 消费点评')
+            Text('登录华为账号即可无损同步云端账单，多设备随时查看统计')
               .fontSize(12)
               .fontColor('#66736f')
               .width('100%')
@@ -549,7 +549,7 @@ export struct Statistics {
         } else if (this.recordCount >= 1 && this.aiTips.length === 0) {
           Column() {
             Row() {
-              Text('AI 消费点评已就绪')
+              Text('本月账单小结已就绪')
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
                 .fontColor('#1f2f2b')
@@ -559,12 +559,12 @@ export struct Statistics {
                 .fontColor('#2f7468')
             }
             .width('100%')
-            Text('结合本月收支结构，一键生成个性化消费洞察与省钱建议')
+            Text('按本月分类与收支数据，一键汇总支出占比与结余提醒')
               .fontSize(12)
               .fontColor('#4c5c58')
               .width('100%')
               .margin({ top: 4, bottom: 10 })
-            Button(this.aiLoading ? 'AI 分析中...' : '立即生成 AI 消费点评')
+            Button(this.aiLoading ? '计算中...' : '查看本月账单小结')
               .height(40)
               .width('100%')
               .backgroundColor('#2f7468')
@@ -580,7 +580,7 @@ export struct Statistics {
           .backgroundColor('#e8f5ef')
           .border({ radius: 10, width: 1, color: '#b9dfd0' })
         } else {
-          Button(this.aiLoading ? '分析中...' : (this.recordCount < 1 ? '记 1 笔账单即可解锁 AI 消费点评' : '重新生成 AI 消费点评'))
+          Button(this.aiLoading ? '计算中...' : (this.recordCount < 1 ? '记 1 笔账单即可查看月度小结' : '刷新本月账单小结'))
             .height(40)
             .width('100%')
             .margin({ top: 10 })
@@ -604,7 +604,7 @@ export struct Statistics {
 
         if (this.aiTips.length > 0 && this.recordCount >= 1) {
           Row() {
-            Text('AI 点评有帮助？')
+            Text('觉得抠搜记账好用？')
               .fontSize(12)
               .fontColor('#5c6b67')
               .layoutWeight(1)
