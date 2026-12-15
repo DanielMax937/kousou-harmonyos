@@ -1,7 +1,5 @@
 import RdbUtils, { MyTag } from "../../common/rdbUtils/RdbUtils";
-import { common } from '@kit.AbilityKit';
-import { promptAction, router } from '@kit.ArkUI';
-import { AppGalleryHelper } from '../../common/utils/AppGalleryHelper';
+import { router } from '@kit.ArkUI';
 import CommonConstants from '../../common/constants/CommonConstants';
 import { BitstripeApiService, ServerStatisticsResult, ServerStatisticsTag } from "../../common/server/BitstripeApiService";
 interface LocalTagStat {
@@ -48,8 +46,6 @@ export struct Statistics {
   private static inFlightKey: string = '';
   private monthDebounceTimer: number = -1;
 
-  @State aiTips: string[] = [];
-  @State aiLoading: boolean = false;
 
   aboutToAppear() {
     this.month = this.currentMonth();
@@ -105,32 +101,9 @@ export struct Statistics {
     const date = new Date(Number(parts[0]), Number(parts[1]) - 1 + offset, 1);
     const month = date.getMonth() + 1;
     this.month = `${date.getFullYear()}-${month < 10 ? '0' + month : month}`;
-    this.aiTips = [];
     this.scheduleLoadData();
   }
 
-  analyzeWithAi() {
-    if (!this.appToken || this.userId === 'local') {
-      this.goLogin();
-      return;
-    }
-    if (this.aiLoading) {
-      return;
-    }
-    const targetMonth = this.month;
-    this.aiLoading = true;
-    BitstripeApiService.analyzeStatistics(this.appToken, targetMonth).then((result) => {
-      if (this.month === targetMonth) {
-        this.aiTips = result.tips;
-      }
-    }).catch(() => {
-      if (this.month === targetMonth) {
-        this.aiTips = [this.tip];
-      }
-    }).finally(() => {
-      this.aiLoading = false;
-    });
-  }
 
   applyServerStatistics(result: ServerStatisticsResult) {
     this.income = Number(result.overview.income);
@@ -304,7 +277,6 @@ export struct Statistics {
       return;
     }
     this.month = month;
-    this.aiTips = [];
     this.scheduleLoadData();
   }
 
@@ -312,43 +284,6 @@ export struct Statistics {
     router.pushUrl({ url: CommonConstants.LOGIN_PAGE_URL });
   }
 
-  showFeedbackToast(message: string, backgroundColor: string) {
-    try {
-      promptAction.showToast({
-        message,
-        shadow: ShadowStyle.OUTER_DEFAULT_SM,
-        alignment: Alignment.Top,
-        backgroundColor
-      });
-    } catch (error) {
-      console.warn(`[Statistics] toast skipped: ${error}`);
-    }
-  }
-
-  handleRateFromAi() {
-    const context = getContext(this) as common.UIAbilityContext;
-    const opened = AppGalleryHelper.openAppGalleryDetail(context);
-    if (!opened) {
-      this.showFeedbackToast('请前往华为应用市场搜索「抠搜记账」给予好评', '#dce7e2');
-    }
-  }
-
-  handleShareFromAi() {
-    const copyWithCode = (code: string) => {
-      AppGalleryHelper.copyShareInvite(code).then((copied) => {
-        this.showFeedbackToast(copied ? '已复制分享文案，欢迎推荐给好友' : '复制失败，请稍后重试', copied ? '#a6f499' : '#ffcac8');
-      });
-    };
-    if (this.appToken && this.userId !== 'local') {
-      BitstripeApiService.getProfile(this.appToken).then((profile) => {
-        copyWithCode(profile.inviteCode ?? '');
-      }).catch(() => {
-        copyWithCode('');
-      });
-      return;
-    }
-    copyWithCode('');
-  }
 
   build() {
     Scroll() {
@@ -546,96 +481,6 @@ export struct Statistics {
           .onClick(() => {
             this.goLogin();
           })
-        } else if (this.recordCount >= 1 && this.aiTips.length === 0) {
-          Column() {
-            Row() {
-              Text('本月账单小结已就绪')
-                .fontSize(15)
-                .fontWeight(FontWeight.Bold)
-                .fontColor('#1f2f2b')
-                .layoutWeight(1)
-              Text(`${this.recordCount} 笔账单`)
-                .fontSize(12)
-                .fontColor('#2f7468')
-            }
-            .width('100%')
-            Text('按本月分类与收支数据，一键汇总支出占比与结余提醒')
-              .fontSize(12)
-              .fontColor('#4c5c58')
-              .width('100%')
-              .margin({ top: 4, bottom: 10 })
-            Button(this.aiLoading ? '计算中...' : '查看本月账单小结')
-              .height(40)
-              .width('100%')
-              .backgroundColor('#2f7468')
-              .fontColor('#ffffff')
-              .fontWeight(FontWeight.Medium)
-              .onClick(() => {
-                this.analyzeWithAi();
-              })
-          }
-          .width('100%')
-          .padding({ top: 12, bottom: 12, left: 14, right: 14 })
-          .margin({ top: 10 })
-          .backgroundColor('#e8f5ef')
-          .border({ radius: 10, width: 1, color: '#b9dfd0' })
-        } else {
-          Button(this.aiLoading ? '计算中...' : (this.recordCount < 1 ? '记 1 笔账单即可查看月度小结' : '刷新本月账单小结'))
-            .height(40)
-            .width('100%')
-            .margin({ top: 10 })
-            .backgroundColor('#dce7e2')
-            .fontColor('#1f2f2b')
-            .onClick(() => {
-              this.analyzeWithAi();
-            })
-        }
-
-        ForEach(this.aiTips, (item: string) => {
-          Text(item)
-            .fontSize(13)
-            .fontColor('#1f2f2b')
-            .width('100%')
-            .padding({ top: 8, bottom: 8, left: 12, right: 12 })
-            .margin({ top: 6 })
-            .backgroundColor('#fff')
-            .border({ radius: 8, width: 1, color: '#edf0ec' })
-        }, (item: string, index: number) => `${index}_${item}`)
-
-        if (this.aiTips.length > 0 && this.recordCount >= 1) {
-          Row() {
-            Text('觉得抠搜记账好用？')
-              .fontSize(12)
-              .fontColor('#5c6b67')
-              .layoutWeight(1)
-            Text('去好评')
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#2f7468')
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .backgroundColor('#e8f5ef')
-              .border({ radius: 6 })
-              .onClick(() => {
-                this.handleRateFromAi();
-              })
-            Text('分享给好友')
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor('#1f2f2b')
-              .padding({ left: 10, right: 10, top: 5, bottom: 5 })
-              .margin({ left: 8 })
-              .backgroundColor('#edf0ec')
-              .border({ radius: 6 })
-              .onClick(() => {
-                this.handleShareFromAi();
-              })
-          }
-          .width('100%')
-          .alignItems(VerticalAlign.Center)
-          .padding({ top: 10, bottom: 10, left: 12, right: 12 })
-          .margin({ top: 8 })
-          .backgroundColor('#f7faf8')
-          .border({ radius: 8, width: 1, color: '#e2ece7' })
         }
 
         Row() {

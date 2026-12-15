@@ -1,7 +1,8 @@
 import { promptAction, router } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 import CommonConstants from '../../common/constants/CommonConstants';
-import { BitstripeApiService, ServerGoal, ServerGoalAnalysis, ServerGoalPayload } from "../../common/server/BitstripeApiService";
+import { BitstripeApiService, ServerGoal, ServerGoalPayload } from "../../common/server/BitstripeApiService";
+
 @Component
 export struct Wishlist {
   @Link userId: string;
@@ -15,9 +16,6 @@ export struct Wishlist {
   @State description: string = '';
   @State loading: boolean = false;
   @State editingGoalId: string = '';
-  @State analysisMap: Record<string, ServerGoalAnalysis> = {};
-  @State streamingGoalId: string = '';
-  @State streamedAnalysisMap: Record<string, string> = {};
 
   aboutToAppear() {
     this.loadGoals();
@@ -103,36 +101,9 @@ export struct Wishlist {
     }
     BitstripeApiService.deleteGoal(this.appToken, goal.goalId).then(() => {
       this.goals = this.goals.filter((item: ServerGoal) => item.goalId !== goal.goalId);
-      this.showToast('心愿计划已放弃', '#a6f499');
+      this.showToast('心愿目标已移除', '#a6f499');
     }).catch((error: BusinessError) => {
       this.showToast(`操作失败 ${error.message ?? ''}`, '#ffcac8');
-    });
-  }
-
-  analyzeGoal(goal: ServerGoal) {
-    if (!this.appToken) {
-      return;
-    }
-    this.streamingGoalId = goal.goalId;
-    this.streamedAnalysisMap[goal.goalId] = '';
-    BitstripeApiService.analyzeGoalStream(this.appToken, goal.goalId, (delta: string) => {
-      this.streamedAnalysisMap[goal.goalId] = (this.streamedAnalysisMap[goal.goalId] || '') + delta;
-    }).then((analysis: ServerGoalAnalysis) => {
-      this.analysisMap[goal.goalId] = analysis;
-      if (!this.streamedAnalysisMap[goal.goalId]) {
-        this.streamedAnalysisMap[goal.goalId] = analysis.rawOutput || analysis.suggestions.join('\n');
-      }
-      this.showToast('储蓄计划已更新', '#a6f499');
-    }).catch((error: BusinessError) => {
-      BitstripeApiService.analyzeGoal(this.appToken, goal.goalId).then((analysis: ServerGoalAnalysis) => {
-        this.analysisMap[goal.goalId] = analysis;
-        this.streamedAnalysisMap[goal.goalId] = analysis.rawOutput || analysis.suggestions.join('\n');
-        this.showToast('储蓄计划已更新', '#a6f499');
-      }).catch((fallbackError: BusinessError) => {
-        this.showToast(`分析失败 ${fallbackError.message ?? error.message ?? ''}`, '#ffcac8');
-      });
-    }).finally(() => {
-      this.streamingGoalId = '';
     });
   }
 
@@ -174,12 +145,12 @@ export struct Wishlist {
 
         if (!this.appToken || this.userId === 'local') {
           Column() {
-            Text('登录华为账号同步心愿存钱计划')
+            Text('登录华为账号同步心愿清单')
               .fontSize(15)
               .fontWeight(FontWeight.Medium)
               .fontColor('#1f2f2b')
               .width('100%')
-            Text('创建旅行、购物或攒钱目标，自动测算每日储蓄额，本机账单登录后无损同步。')
+            Text('创建旅行、购物或攒钱目标，记录目标金额与进度，本机账单登录后无损同步。')
               .fontSize(12)
               .fontColor('#66736f')
               .width('100%')
@@ -203,28 +174,26 @@ export struct Wishlist {
           Column() {
             Row() {
               ForEach(['saving', 'shopping', 'travel'], (item: string) => {
-                Text(this.typeLabel(item))
-                  .fontSize(14)
-                  .fontColor('#1f2f2b')
-                  .textAlign(TextAlign.Center)
-                  .padding({ top: 8, bottom: 8 })
-                  .width('32%')
+                Button(this.typeLabel(item))
+                  .height(34)
+                  .layoutWeight(1)
+                  .margin({ right: item === 'travel' ? 0 : 8 })
                   .backgroundColor(this.selectedTypeColor(item))
-                  .border({ radius: 6 })
+                  .fontColor('#1f2f2b')
+                  .fontSize(14)
                   .onClick(() => {
                     this.goalType = item;
                   })
               }, (item: string) => item)
             }
-            .justifyContent(FlexAlign.SpaceBetween)
             .width('100%')
 
-            Text('目标名称')
+            Text('心愿名称')
               .fontSize(12)
               .fontColor('#66736f')
               .width('100%')
               .margin({ top: 12, bottom: 4 })
-            TextInput({ placeholder: '例如：买电脑', text: this.title })
+            TextInput({ placeholder: '例如：旅行基金、换新手机', text: this.title })
               .height(42)
               .fontSize(14)
               .fontColor('#111')
@@ -239,7 +208,7 @@ export struct Wishlist {
               .fontColor('#66736f')
               .width('100%')
               .margin({ top: 10, bottom: 4 })
-            TextInput({ placeholder: '例如：6000', text: this.targetAmount })
+            TextInput({ placeholder: '请输入金额', text: this.targetAmount })
               .height(42)
               .fontSize(14)
               .fontColor('#111')
@@ -250,12 +219,12 @@ export struct Wishlist {
               .onChange((value: string) => {
                 this.targetAmount = value;
               })
-            Text('月收入')
+            Text('月收入（选填）')
               .fontSize(12)
               .fontColor('#66736f')
               .width('100%')
               .margin({ top: 10, bottom: 4 })
-            TextInput({ placeholder: '用于估算计划', text: this.monthlyIncome })
+            TextInput({ placeholder: '用于计算每日储蓄参考数值', text: this.monthlyIncome })
               .height(42)
               .fontSize(14)
               .fontColor('#111')
@@ -281,7 +250,7 @@ export struct Wishlist {
               .onChange((value: string) => {
                 this.description = value;
               })
-            Button(this.loading ? '保存中...' : (this.editingGoalId ? '更新计划' : '生成计划'))
+            Button(this.loading ? '保存中...' : (this.editingGoalId ? '更新心愿' : '保存心愿'))
               .height(42)
               .width('100%')
               .backgroundColor('#a1e0cf')
@@ -314,16 +283,18 @@ export struct Wishlist {
             }
             .justifyContent(FlexAlign.SpaceBetween)
             .width('100%')
-            Text(`目标 ¥${goal.targetAmount} · 每日存 ¥${goal.dailySavings}`)
-              .fontSize(14)
-              .fontColor('#66736f')
-              .width('100%')
-              .margin({ top: 8 })
-            Text(goal.planText)
+            Text(`目标 ¥${goal.targetAmount} · 每日需存 ¥${goal.dailySavings}`)
               .fontSize(14)
               .fontColor('#1f2f2b')
               .width('100%')
               .margin({ top: 8 })
+            if (goal.description) {
+              Text(`备注：${goal.description}`)
+                .fontSize(13)
+                .fontColor('#66736f')
+                .width('100%')
+                .margin({ top: 6 })
+            }
             Text(`进度 ${this.progressPercent(goal)}% · 预计 ${goal.timeToGoalDays} 天`)
               .fontSize(13)
               .fontColor('#66736f')
@@ -344,17 +315,6 @@ export struct Wishlist {
                 .onClick(() => {
                   this.editGoal(goal);
                 })
-              Button(this.streamingGoalId === goal.goalId ? '测算中...' : '储蓄测算')
-                .height(34)
-                .layoutWeight(1)
-                .margin({ left: 8 })
-                .backgroundColor('#a1e0cf')
-                .fontColor('#1f2f2b')
-                .onClick(() => {
-                  if (this.streamingGoalId !== goal.goalId) {
-                    this.analyzeGoal(goal);
-                  }
-                })
               Button('放弃')
                 .height(34)
                 .layoutWeight(1)
@@ -367,25 +327,6 @@ export struct Wishlist {
             }
             .width('100%')
             .margin({ top: 10 })
-            if (this.analysisMap[goal.goalId]) {
-              ForEach(this.analysisMap[goal.goalId].suggestions, (item: string) => {
-                Text(item)
-                  .fontSize(13)
-                  .fontColor('#1f2f2b')
-                  .width('100%')
-                  .padding({ top: 6, bottom: 6 })
-              }, (item: string, index: number) => `${goal.goalId}_${index}_${item}`)
-            }
-            if (this.streamedAnalysisMap[goal.goalId]) {
-              Text(this.streamedAnalysisMap[goal.goalId])
-                .fontSize(13)
-                .fontColor('#1f2f2b')
-                .width('100%')
-                .padding({ top: 8, bottom: 8, left: 10, right: 10 })
-                .margin({ top: 8 })
-                .backgroundColor('#f9faf5')
-                .border({ radius: 8, width: 1, color: '#edf0ec' })
-            }
           }
           .alignItems(HorizontalAlign.Start)
           .width('100%')

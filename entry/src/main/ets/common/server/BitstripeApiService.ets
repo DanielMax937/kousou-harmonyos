@@ -56,10 +56,6 @@ interface BatchRecordsPayload {
   items: ReceiptRecognitionItem[];
 }
 
-interface AnalyzeStatisticsPayload {
-  month: string;
-}
-
 interface EmptyPayload {}
 
 export interface ReceiptRequestPayload {
@@ -336,10 +332,6 @@ export class BitstripeApiService {
     return BitstripeApiService.get<StatisticsResult>(`/statistics?month=${encodeURIComponent(month)}`, token);
   }
 
-  static async analyzeStatistics(token: string, month: string): Promise<AnalyzeStatisticsResult> {
-    const payload: AnalyzeStatisticsPayload = { month };
-    return BitstripeApiService.post<AnalyzeStatisticsResult>('/statistics/analyze', payload, token);
-  }
 
   static async getGoals(token: string): Promise<ServerGoal[]> {
     const envelope = await BitstripeApiService.get<GoalsResult>('/goals', token);
@@ -361,102 +353,6 @@ export class BitstripeApiService {
     return envelope.goal;
   }
 
-  static async analyzeGoal(token: string, goalId: string): Promise<ServerGoalAnalysis> {
-    const payload: EmptyPayload = {};
-    const envelope = await BitstripeApiService.post<AnalyzeGoalResult>(`/goals/${encodeURIComponent(goalId)}/analyze`, payload, token);
-    return envelope.analysis;
-  }
-
-  static async analyzeGoalStream(
-    token: string,
-    goalId: string,
-    onDelta: (text: string) => void
-  ): Promise<ServerGoalAnalysis> {
-    const request = http.createHttp();
-    const decoder = util.TextDecoder.create('utf-8');
-    let buffer = '';
-    let finalAnalysis: ServerGoalAnalysis | null = null;
-
-    const parseEvent = (rawEvent: string) => {
-      const lines = rawEvent.split('\n');
-      let eventName = 'message';
-      let data = '';
-      lines.forEach((line: string) => {
-        if (line.startsWith('event:')) {
-          eventName = line.slice(6).trim();
-        } else if (line.startsWith('data:')) {
-          data += line.slice(5).trim();
-        }
-      });
-      if (!data) {
-        return;
-      }
-      try {
-        if (eventName === 'done') {
-          const payload = JSON.parse(data) as GoalStreamDonePayload;
-          if (payload.analysis) {
-            finalAnalysis = payload.analysis;
-          }
-          return;
-        }
-        const payload = JSON.parse(data) as GoalStreamDeltaPayload;
-        if (payload.delta) {
-          onDelta(payload.delta);
-        }
-      } catch (_) {
-        if (eventName !== 'done') {
-          onDelta(data);
-        }
-      }
-    };
-
-    const flushBuffer = (force: boolean) => {
-      let index = buffer.indexOf('\n\n');
-      while (index >= 0) {
-        const eventText = buffer.slice(0, index).trim();
-        buffer = buffer.slice(index + 2);
-        if (eventText) {
-          parseEvent(eventText);
-        }
-        index = buffer.indexOf('\n\n');
-      }
-      if (force && buffer.trim()) {
-        parseEvent(buffer.trim());
-        buffer = '';
-      }
-    };
-
-    request.on('dataReceive', (data: ArrayBuffer) => {
-      const chunk = decoder.decodeToString(new Uint8Array(data));
-      buffer += chunk;
-      flushBuffer(false);
-    });
-
-    try {
-      const responseCode = await request.requestInStream(
-        `${BitstripeApiService.getBaseUrl()}/goals/${encodeURIComponent(goalId)}/analyze/stream`,
-        {
-          method: http.RequestMethod.POST,
-          header: {
-            'content-type': 'application/json',
-            'accept': 'text/event-stream',
-            Authorization: `Bearer ${token}`
-          },
-          extraData: JSON.stringify({}),
-          connectTimeout: 10000,
-          readTimeout: 120000
-        }
-      );
-      flushBuffer(true);
-      if (responseCode < 200 || responseCode >= 300 || !finalAnalysis) {
-        throw new Error(`stream request failed: ${responseCode}`);
-      }
-      return finalAnalysis;
-    } finally {
-      request.off('dataReceive');
-      request.destroy();
-    }
-  }
 
   static async getTags(token: string): Promise<ServerTag[]> {
     const envelope = await BitstripeApiService.get<TagsResult>('/tags', token);
