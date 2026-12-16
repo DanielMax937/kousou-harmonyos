@@ -245,7 +245,13 @@ export struct Statistics {
     if (items.length === 0) {
       return 1;
     }
-    return Math.max(...items.map((item: LocalTagStat) => item.amount));
+    return Math.max(1, ...items.map((item: LocalTagStat) => item.amount));
+  }
+
+  totalFilteredAmount(): number {
+    const items = this.filteredStats();
+    const total = items.reduce((sum: number, item: LocalTagStat) => sum + item.amount, 0);
+    return total > 0 ? total : 1;
   }
 
   maxDailyAmount(): number {
@@ -530,12 +536,17 @@ export struct Statistics {
                     .fontSize(12)
                     .fontColor('#66736f')
                     .width(48)
-                  Row() {}
-                    .height(7)
-                    .width(`${Math.max(3, Math.floor(item.cost / this.maxDailyAmount() * 100))}%`)
-                    .backgroundColor('#f1c21a')
-                    .border({ radius: 4 })
-                    .layoutWeight(1)
+                  Row() {
+                    Row() {}
+                      .height(7)
+                      .width(`${item.cost > 0 ? Math.max(4, Math.round(item.cost / this.maxDailyAmount() * 100)) : 0}%`)
+                      .backgroundColor('#f1c21a')
+                      .border({ radius: 4 })
+                  }
+                  .height(7)
+                  .backgroundColor('#edf0ec')
+                  .border({ radius: 4 })
+                  .layoutWeight(1)
                   Text(`¥${item.cost.toFixed(0)}`)
                     .fontSize(11)
                     .fontColor('#66736f')
@@ -546,12 +557,17 @@ export struct Statistics {
                 Row() {
                   Text('')
                     .width(48)
-                  Row() {}
-                    .height(7)
-                    .width(`${Math.max(3, Math.floor(item.income / this.maxDailyAmount() * 100))}%`)
-                    .backgroundColor('#2f7468')
-                    .border({ radius: 4 })
-                    .layoutWeight(1)
+                  Row() {
+                    Row() {}
+                      .height(7)
+                      .width(`${item.income > 0 ? Math.max(4, Math.round(item.income / this.maxDailyAmount() * 100)) : 0}%`)
+                      .backgroundColor('#2f7468')
+                      .border({ radius: 4 })
+                  }
+                  .height(7)
+                  .backgroundColor('#edf0ec')
+                  .border({ radius: 4 })
+                  .layoutWeight(1)
                   Text(`¥${item.income.toFixed(0)}`)
                     .fontSize(11)
                     .fontColor('#66736f')
@@ -585,13 +601,18 @@ export struct Statistics {
                   .fontSize(13)
                   .fontColor('#111')
                   .width(64)
-                Row() {}
-                  .height(12)
-                  .width(`${Math.max(8, Math.floor(item.amount / this.maxFilteredAmount() * 100))}%`)
-                  .backgroundColor(item.type === 'income' ? '#2f7468' : '#f1c21a')
-                  .border({ radius: 6 })
-                  .layoutWeight(1)
-                Text(`${Math.floor(item.amount / this.maxFilteredAmount() * 100)}%`)
+                Row() {
+                  Row() {}
+                    .height(12)
+                    .width(`${Math.max(6, Math.round(item.amount / this.totalFilteredAmount() * 100))}%`)
+                    .backgroundColor(item.type === 'income' ? '#2f7468' : '#f1c21a')
+                    .border({ radius: 6 })
+                }
+                .height(12)
+                .backgroundColor('#edf0ec')
+                .border({ radius: 6 })
+                .layoutWeight(1)
+                Text(`${Math.round(item.amount / this.totalFilteredAmount() * 100)}%`)
                   .fontSize(11)
                   .fontColor('#66736f')
                   .width(40)

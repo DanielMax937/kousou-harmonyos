@@ -25,7 +25,14 @@ struct Login {
     alignment: DialogAlignment.Bottom,
     offset: { dx: 0, dy: CommonConstants.DIALOG_CONTROLLER_DY_OFFSET },
     customStyle: true,
-    autoCancel: false
+    autoCancel: false,
+    onWillDismiss: (dismissDialogAction: DismissDialogAction) => {
+      if (dismissDialogAction.reason === DismissReason.PRESS_BACK ||
+        dismissDialogAction.reason === DismissReason.TOUCH_OUTSIDE) {
+        return;
+      }
+      dismissDialogAction.dismiss();
+    }
   });
   @State isGate: boolean = false;
   @State accountLabel: string = '未登录';
